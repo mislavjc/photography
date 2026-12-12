@@ -1,0 +1,9 @@
+{
+  "extends": "@repo/typescript-config/base.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "types": ["vite-plus/client"],
+    "verbatimModuleSyntax": true
+  },
+  "include": ["src/main.ts", "browser/*.ts"]
+}

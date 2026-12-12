@@ -1,32 +1,23 @@
 # Photos
 
-A personal photo archive built with Next.js, featuring semantic search powered by AI embeddings and Cloudflare infrastructure.
+A personal photo archive built with Effect, Vite+ and Cloudflare Workers.
+Drag or scroll the canvas, choose a print and follow related frames. **← All photos**
+returns to the same spot. The photos and manifest come from the existing read-only
+R2 public origin.
 
-## Screenshots
+The web package now runs [Photography v2](apps/web/site/README.md) by default.
+The previous Next.js source and tests are retained for migration checks, not served
+alongside the new site. This changes the repository entry point, not the live domain.
 
-### Grid
+## Previous site
 
-The home page displays photos in a responsive masonry grid with near-square tiles optimized for fast initial loads. Supports semantic search via AI embeddings, so you can type a natural language query like "sunset over water" to find matching photos.
-
-![Grid view](docs/screenshot-grid.png)
-
-### Timeline
-
-Browse photos chronologically, grouped by year, month, and day.
-
-![Timeline view](docs/screenshot-timeline.png)
-
-### Photo Detail
-
-Full-size photo view with EXIF metadata (camera, lens, focal length, aperture, shutter speed, ISO), extracted dominant colors, and a row of visually similar photos.
-
-![Photo detail](docs/screenshot-photo.png)
+[Grid](docs/screenshot-grid.png) · [Timeline](docs/screenshot-timeline.png) · [Photo detail](docs/screenshot-photo.png)
 
 ## Structure
 
 ```
 apps/
-  web/              # Next.js photo archive app
+  web/site/         # Main photo archive (client, Worker, Alchemy)
   cli/              # Photo processing CLI (descriptions, embeddings, colors)
   search-worker/    # Cloudflare Worker for semantic search API
 packages/
@@ -55,7 +46,7 @@ pnpm typecheck
 
 ## Environment Variables
 
-Copy the example environment file in `apps/web`:
+The main site needs no local credentials. For the previous Next.js app only:
 
 ```bash
 cp apps/web/.env.example apps/web/.env.local
@@ -92,4 +83,7 @@ pnpm infra:destroy
 
 ## Deploy
 
-The web app deploys to [Vercel](https://vercel.com). The search worker deploys to Cloudflare Workers via `pnpm infra:deploy`.
+`pnpm --filter web infra:check` builds the site and dry-runs Wrangler without
+uploading. Review the [cutover checklist](apps/web/site/README.md#before-cutover)
+before replacing the production deployment. The root infrastructure commands
+remain separate from web publishing.

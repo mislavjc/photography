@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#ffffff" />
+    <title>All photos — Mislav Jovanic</title>
+  </head>
+  <body>
+    <main>
+      <section id="canvas" aria-label="All photos" tabindex="0">
+        <div id="prints"></div>
+      </section>
+      <h1 id="title">All photos</h1>
+      <section id="detail" aria-label="Photo" hidden>
+        <button type="button" id="back">← All photos</button>
+        <div id="stage">
+          <div id="frame"></div>
+          <div id="map"></div>
+          <div id="scales"></div>
+          <nav id="related" aria-label="Related photos"></nav>
+        </div>
+      </section>
+      <div id="status" role="status">Loading photographs…</div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
