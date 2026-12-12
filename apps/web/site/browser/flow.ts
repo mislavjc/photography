@@ -226,3 +226,140 @@ test('a new contact interrupts settling, and reduced motion skips it', async ({
   await page.waitForTimeout(270);
   expect(await samples()).toEqual(final);
 });
+
+test('zoom reversals keep the print under the cursor or fingers', async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto('/');
+  const print = page.locator('.print').nth(1);
+  const bounds = (await print.boundingBox())!;
+  const x = bounds.x + bounds.width / 2;
+  const y = bounds.y + bounds.height / 2;
+  if (isMobile) {
+    const input = await page.context().newCDPSession(page);
+    for (const [i, radius] of [16, 24, 16, 12, 16].entries()) {
+      await input.send('Input.dispatchTouchEvent', {
+        type: i === 0 ? 'touchStart' : 'touchMove',
+        touchPoints: [
+          { x: x - radius, y, id: 0 },
+          { x: x + radius, y, id: 1 },
+        ],
+      });
+      await expect
+        .poll(async () => (await print.boundingBox())!.width)
+        .toBeCloseTo((bounds.width * radius) / 16, 2);
+      const box = (await print.boundingBox())!;
+      expect(box.x + box.width / 2).toBeCloseTo(x, 2);
+      expect(box.y + box.height / 2).toBeCloseTo(y, 2);
+    }
+    await input.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+    await expect(page.locator('#detail')).toBeHidden();
+    return;
+  }
+  await page.mouse.move(x, y);
+  await page.mouse.wheel(0, -100);
+  await page.waitForFunction((width) => {
+    const w = document
+      .querySelectorAll('.print')[1]!
+      .getBoundingClientRect().width;
+    return w > width * 1.03 && w < width * 1.22;
+  }, bounds.width);
+  await page.mouse.wheel(0, 100);
+  const samples = await print.evaluate(async (button) => {
+    const frames = [];
+    for (let i = 0; i < 24; i++) {
+      await new Promise(requestAnimationFrame);
+      const r = button.getBoundingClientRect();
+      frames.push({ x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width });
+    }
+    return frames;
+  });
+  expect(samples[0]!.w).toBeGreaterThan(bounds.width);
+  for (const [i, frame] of samples.entries()) {
+    expect(frame.x).toBeCloseTo(x, 2);
+    expect(frame.y).toBeCloseTo(y, 2);
+    if (i) expect(frame.w).toBeLessThanOrEqual(samples[i - 1]!.w + 0.01);
+  }
+  expect(samples.at(-1)!.w).toBeCloseTo(bounds.width, 2);
+});
+
+test('the detail photo grows from and lands on its panned print', async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto('/');
+  const layer = page.locator('#prints');
+  const print = page.locator('.print').nth(1);
+  const hero = page.locator('#frame img');
+  await print.waitFor();
+  await page.evaluate(() => {
+    document.addEventListener('click', () => {
+      document.querySelector('#frame img')?.getAnimations()[0]?.pause();
+    });
+  });
+  const origin = (await print.boundingBox())!;
+  for (const zoom of [0.64, 1, 1.5625]) {
+    await page.keyboard.press('0');
+    await page.keyboard.press('ArrowDown');
+    if (zoom !== 1) {
+      const key = zoom > 1 ? '=' : '-';
+      await page.keyboard.press(key);
+      await page.keyboard.press(key);
+    }
+    await expect
+      .poll(() => layer.evaluate((el) => new DOMMatrix(el.style.transform).a))
+      .toBeCloseTo(zoom, 5);
+    const before = await layer.evaluate((el) => el.style.transform);
+    const visible = await page.locator('.print').evaluateAll((items) => {
+      const print = items.find((item) => {
+        const r = item.getBoundingClientRect();
+        return (
+          r.left > 0 &&
+          r.top > 70 &&
+          r.right < innerWidth &&
+          r.bottom < innerHeight
+        );
+      })!;
+      const r = print.getBoundingClientRect();
+      return [r.x, r.y, r.width, r.height] as const;
+    });
+    const [left, top, width, height] = visible;
+    expect(Math.max(width, height)).toBeCloseTo(
+      Math.max(origin.width, origin.height) * zoom,
+      2,
+    );
+    if (isMobile)
+      await page.touchscreen.tap(left + width / 2, top + height / 2);
+    else await page.mouse.click(left + width / 2, top + height / 2);
+    const sample = (progress: number) =>
+      hero.evaluate((img, fraction) => {
+        const animation = img.getAnimations()[0]!;
+        animation.pause();
+        animation.currentTime =
+          Number(animation.effect!.getTiming().duration) * fraction;
+        const r = img.getBoundingClientRect();
+        return [r.x, r.y, r.width, r.height];
+      }, progress);
+    const start = await sample(0);
+    const middle = await sample(0.5);
+    const full = await sample(1);
+    expect(middle[2]).toBeGreaterThan(width);
+    expect(middle[2]).toBeLessThan(full[2]!);
+    await page.locator('#back').click();
+    await expect(page).toHaveURL('/');
+    const returning = await sample(0);
+    const end = await sample(1);
+    for (const [i, coordinate] of visible.entries()) {
+      expect(start[i]).toBeCloseTo(coordinate, 2);
+      expect(returning[i]).toBeCloseTo(full[i]!, 2);
+      expect(end[i]).toBeCloseTo(coordinate, 2);
+    }
+    await hero.evaluate((img) => img.getAnimations()[0]?.finish());
+    await expect(page.locator('#detail')).toBeHidden();
+    expect(await layer.evaluate((el) => el.style.transform)).toBe(before);
+  }
+});

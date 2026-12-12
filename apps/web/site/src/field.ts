@@ -34,7 +34,8 @@ export function field(
   let rasterScale = 1;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let tick: ((elapsed: number) => Camera) | undefined;
-  let target: Camera | undefined;
+  let targetZoom: number | undefined;
+  let zoomVelocity = 0;
   let started = 0;
 
   function targetWidth() {
@@ -177,7 +178,8 @@ export function field(
     if (!frame) frame = requestAnimationFrame(draw);
   }
   function stop() {
-    target = undefined;
+    targetZoom = undefined;
+    zoomVelocity = 0;
     tick = undefined;
   }
   function animate(sample: (elapsed: number) => Camera) {
@@ -187,27 +189,38 @@ export function field(
   }
   function wheel(anchor: Point, factor: number) {
     const from = camera;
-    const to = move(target ?? from, anchor, anchor, factor);
-    if (reduced.matches) return schedule(to);
-    target = to;
+    const requested = (targetZoom ?? from.zoom) * factor;
+    const to = move(from, anchor, anchor, requested / from.zoom);
+    if (reduced.matches || to.zoom === from.zoom) return schedule(to);
+    targetZoom = to.zoom;
+    const distance = Math.log(to.zoom / from.zoom);
+    const velocity =
+      (factor - 1) * zoomVelocity > 0
+        ? Math.max(0, Math.min(30, zoomVelocity / distance))
+        : 0;
     const zoom = spring({
       keyframes: [0, 1],
-      stiffness: 1600,
-      damping: 80,
-      restDelta: 0.002,
-      restSpeed: 0.08,
+      velocity,
+      stiffness: 900,
+      damping: 60,
+      restDelta: 0.001,
+      restSpeed: 0.04,
     });
+    let previousTime = 0;
+    let previousValue = 0;
     animate((elapsed) => {
-      const { value, done } = zoom.next(Math.max(0, elapsed) + 8);
+      const time = Math.max(0, elapsed) + 8;
+      const { value, done } = zoom.next(time);
       if (done) {
         stop();
         return to;
       }
-      return {
-        x: from.x + (to.x - from.x) * value,
-        y: from.y + (to.y - from.y) * value,
-        zoom: from.zoom + (to.zoom - from.zoom) * value,
-      };
+      if (time > previousTime)
+        zoomVelocity =
+          (distance * (value - previousValue) * 1000) / (time - previousTime);
+      previousTime = time;
+      previousValue = value;
+      return move(from, anchor, anchor, Math.exp(distance * value));
     });
   }
   function glide(velocity: Point) {
@@ -281,6 +294,19 @@ export function field(
   draw();
   return {
     stop,
+    bounds(photo: Photo) {
+      const index = photos.indexOf(photo);
+      const print = mounted.get(index);
+      if (print) return print.image.getBoundingClientRect();
+      const { x, y, w, h } = world.prints[index]!;
+      const view = viewport.getBoundingClientRect();
+      return new DOMRect(
+        view.left + camera.x + x * camera.zoom,
+        view.top + camera.y + y * camera.zoom,
+        w * camera.zoom,
+        h * camera.zoom,
+      );
+    },
     button(photo: Photo) {
       return mounted.get(photos.indexOf(photo))?.button;
     },

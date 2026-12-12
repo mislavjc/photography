@@ -66,14 +66,14 @@ export function gallery(
       button.className = 'print';
     }
     button.append(image);
-    button.onclick = (event) => {
+    button.onclick = () => {
       if (returning) return;
       if (routes) {
         const path = `/photo/${photo.id}`;
         if (current) history.replaceState(history.state, '', path);
         else history.pushState({ fromCanvas: true }, '', path);
       }
-      open(photo, button, event.detail > 0 && !reduced.matches);
+      open(photo, button, !reduced.matches);
     };
     return button;
   }
@@ -145,7 +145,7 @@ export function gallery(
     instruments(photo);
     fit(hero, photo);
     back.focus({ preventScroll: true });
-    const duration = switching ? 300 : 380;
+    const duration = switching ? 300 : 400;
     if (animate) {
       if (!switching)
         canvas.animate(
@@ -155,9 +155,9 @@ export function gallery(
       hero.animate(
         [
           { transform: delta(from, hero.getBoundingClientRect()) },
-          { transform: 'none' },
+          { transform: 'translate(0px, 0px) scale(1)' },
         ],
-        { duration, easing: 'cubic-bezier(.25,.08,.16,1)' },
+        { duration, easing: 'cubic-bezier(.22,.64,.22,1)' },
       );
       for (const element of controls) {
         element.animate(
@@ -190,15 +190,6 @@ export function gallery(
     cancelTerrain?.();
     const hero = frame.querySelector('img')!;
     const target = surface.button(current);
-    const rect = target?.getBoundingClientRect();
-    const visible =
-      rect &&
-      rect.left >= 0 &&
-      rect.right <= innerWidth &&
-      rect.top >= canvas.offsetTop &&
-      rect.bottom <= innerHeight;
-    const offCanvas = !visible && target !== origin;
-    const destination = offCanvas || !target ? origin : target;
     const finish = () => {
       current = undefined;
       returning = undefined;
@@ -208,7 +199,7 @@ export function gallery(
       canvas.inert = false;
       canvas.style.opacity = '';
       origin.style.visibility = '';
-      destination.style.visibility = '';
+      if (target) target.style.visibility = '';
       origin.focus({ preventScroll: true });
     };
     if (!animate || reduced.matches) {
@@ -216,27 +207,36 @@ export function gallery(
       return;
     }
     const start = hero.getBoundingClientRect();
-    const end = destination.getBoundingClientRect();
+    const end = surface.bounds(current);
+    const backdrop = getComputedStyle(canvas).opacity;
+    const opacities = controls.map(
+      (element) => getComputedStyle(element).opacity,
+    );
     for (const element of [hero, canvas, ...controls]) {
       element.getAnimations().forEach((animation) => animation.cancel());
     }
     origin.style.visibility = '';
-    if (!offCanvas) destination.style.visibility = 'hidden';
-    const options = { duration: 300, easing: 'cubic-bezier(.3,0,.18,1)' };
-    canvas.animate({ opacity: [0, 1] }, options);
-    const fades = controls.map((element) =>
-      element.animate({ opacity: [1, 0] }, { duration: 120, fill: 'forwards' }),
+    if (target) target.style.visibility = 'hidden';
+    const duration = 340;
+    const reveal = canvas.animate(
+      { opacity: [backdrop, '1'] },
+      { duration, easing: 'ease-out', fill: 'both' },
+    );
+    const fades = controls.map((element, i) =>
+      element.animate(
+        { opacity: [opacities[i]!, '0'] },
+        { duration: 120, fill: 'both' },
+      ),
     );
     const base = hero.getBoundingClientRect();
     const flight = hero.animate(
-      offCanvas
-        ? [{ opacity: 1 }, { opacity: 0 }]
-        : [{ transform: delta(start, base) }, { transform: delta(end, base) }],
-      options,
+      [{ transform: delta(start, base) }, { transform: delta(end, base) }],
+      { duration, easing: 'cubic-bezier(.28,.12,.18,1)', fill: 'both' },
     );
     returning = () => {
       flight.onfinish = null;
       flight.cancel();
+      reveal.cancel();
       fades.forEach((animation) => animation.cancel());
       finish();
     };
@@ -250,11 +250,11 @@ export function gallery(
     }
     close(animate);
   }
-  back.onclick = (event) => goBack(event.detail > 0);
+  back.onclick = () => goBack(true);
   document.addEventListener(
     'keydown',
     (event) => {
-      if (event.key === 'Escape') goBack(false);
+      if (event.key === 'Escape') goBack(true);
       if (
         !current ||
         returning ||

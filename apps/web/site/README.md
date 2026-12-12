@@ -33,10 +33,16 @@ public read-only data; no Cloudflare login is needed locally.
 
 Browsers do not reliably report the device behind a wheel event. The site
 treats smooth, two-axis streams as pan and coarse vertical ticks as zoom.
-Ctrl-wheel explicitly zooms. Motion's spring smooths stepped wheel input.
+Ctrl-wheel explicitly zooms. Motion's spring smooths wheel steps and `+`/`-`
+in logarithmic scale. Each step uses the current pointer or keyboard anchor;
+changing direction cancels the previous velocity. Pinch stays one-to-one.
 Only a one-finger flick glides after release. A new contact interrupts it;
 trackpad momentum, pinching and mouse drags stay direct. Reduced motion skips
-both spring and glide. The field keeps fixed print coordinates and
+spring, glide and print transitions. Opening uses the print's measured screen
+rectangle. Back shrinks the photo to its current screen position, including
+the field projection when a related print isn't mounted.
+
+The field keeps fixed print coordinates and
 transforms a single layer each frame. For large archives it mounts the visible
 cells plus one cell of overscan and retains up to 64 small prints. It allows
 18 concurrent loads for thumbnails up to 240px wide, reducing the limit to
