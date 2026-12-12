@@ -719,3 +719,337 @@ test('related photos turn only changed markings and reverse from the visible ang
     await scales.evaluate((el) => el.getAnimations({ subtree: true }).length),
   ).toBe(0);
 });
+
+test('touch browsing keeps the same rail, frame and return path across orientations', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile);
+  const archive = [photos[0]!, photos[1]!, photos[3]!, photos[5]!];
+  await page.route('**/api/photos', (route) =>
+    route.fulfill({ json: archive }),
+  );
+  await page.goto('/');
+  const source = page.locator('.print').first();
+  await source.tap();
+  const frame = page.locator('#frame');
+  const shortcuts = page.locator('#related button');
+  const pose = () =>
+    page.locator('#frame, #related button').evaluateAll((els) =>
+      els.map((el) => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return [x, y, width, height];
+      }),
+    );
+  await expect(shortcuts).toHaveCount(3);
+  await page.waitForFunction(
+    () => !document.querySelector('#related')!.getAnimations().length,
+  );
+  const before = await pose();
+  const input = await page.context().newCDPSession(page);
+  const touch = (
+    type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel',
+    x = 0,
+    y = 200,
+  ) =>
+    input.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints:
+        type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x, y }],
+    });
+  const drag = async (from: number, to: number) => {
+    await touch('touchStart', from);
+    await touch('touchMove', (from + to) / 2);
+    await touch('touchMove', to);
+  };
+  const still = () => expect(frame.locator('img')).toHaveCount(1);
+  const route = (i: number) =>
+    expect(page).toHaveURL(`/photo/${archive[i]!.id}`);
+  await drag(280, 220);
+  await expect
+    .poll(() =>
+      frame
+        .locator('img')
+        .first()
+        .evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).e),
+    )
+    .toBeCloseTo(-60);
+  await page.waitForTimeout(120);
+  await touch('touchEnd');
+  await still();
+  await route(0);
+  await drag(300, 105);
+  await touch('touchCancel');
+  await still();
+  await route(0);
+  await drag(300, 105);
+  await touch('touchEnd');
+  await route(1);
+  await drag(100, 300);
+  await touch('touchEnd');
+  await still();
+  await route(0);
+  await drag(310, 90);
+  await touch('touchEnd');
+  await still();
+  await route(1);
+  expect(await pose()).toEqual(before);
+  await expect(shortcuts.first()).toHaveAttribute('data-id', archive[0]!.id);
+  await expect(shortcuts.nth(1)).toHaveAttribute('data-id', archive[2]!.id);
+  await shortcuts.first().tap();
+  await route(0);
+  await still();
+  expect(await pose()).toEqual(before);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await drag(300, 130);
+  await touch('touchEnd');
+  await route(1);
+  await still();
+  expect(
+    await frame.evaluate((el) => el.getAnimations({ subtree: true }).length),
+  ).toBe(0);
+  await page.goBack();
+  await expect(page).toHaveURL('/');
+  await expect(source).toBeFocused();
+});
+
+test('vertical touch input over a photo still scrolls the detail', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile);
+  await page.setViewportSize({ width: 390, height: 480 });
+  const route = `/photo/${photos[1]!.id}`;
+  await page.goto(route);
+  await expect(page.locator('#frame img')).toBeVisible();
+  const input = await page.context().newCDPSession(page);
+  for (const y of [280, 250, 220, 175, 130, 90])
+    await input.send('Input.dispatchTouchEvent', {
+      type: y === 280 ? 'touchStart' : 'touchMove',
+      touchPoints: [{ x: 195, y }],
+    });
+  await input.send('Input.dispatchTouchEvent', {
+    type: 'touchEnd',
+    touchPoints: [],
+  });
+  await expect
+    .poll(() => page.locator('#detail').evaluate((el) => el.scrollTop))
+    .toBeGreaterThan(0);
+  await expect(page).toHaveURL(route);
+  await page.locator('#related button').first().tap();
+  await expect(page).not.toHaveURL(route);
+  expect(
+    await page.locator('#detail').evaluate((el) => el.scrollTop),
+  ).toBeGreaterThan(0);
+});
+
+test('terrain tracks nearby centers, dissolves distant changes and survives a reversal', async ({
+  page,
+}) => {
+  const here = { ...photos[1]!, terrainHash: '7dcBLYhCYLjb2SqpVXlmd18w9RdT' };
+  const near = {
+    ...here,
+    id: photos[3]!.id,
+    lon: here.lon! + 0.02,
+    terrainHash: '7ccBLYhTYLjb2SupRnlmd18w9RhT',
+  };
+  const far = { ...near, id: photos[5]!.id, lon: 30 };
+  const same = { ...here, id: photos[7]!.id };
+  await page.route('**/api/photos', (route) =>
+    route.fulfill({ json: [here, near, far, same] }),
+  );
+  await page.goto(`/photo/${here.id}`);
+  const map = page.locator('#map');
+  await expect(map).toBeVisible();
+  const result = await map.evaluate(
+    (el, ids) => {
+      const pick = (id: string) =>
+        document
+          .querySelector<HTMLButtonElement>(`#related [data-id="${id}"]`)!
+          .click();
+      const original = el.firstElementChild!;
+      const hash = el.style.backgroundImage;
+      const freeze = (ms: number) => {
+        for (const motion of el.getAnimations({ subtree: true })) {
+          motion.pause();
+          motion.currentTime = ms;
+        }
+      };
+      const x = (node: Element) =>
+        new DOMMatrix(getComputedStyle(node).transform).e;
+      const dot = () => getComputedStyle(el, '::after').left;
+      const before = dot();
+      pick(ids.same);
+      const steady =
+        el.firstElementChild === original &&
+        !el.getAnimations({ subtree: true }).length;
+      pick(ids.near);
+      freeze(60);
+      const left = x(original);
+      const right = x(el.firstElementChild!);
+      const moved = hash !== el.style.backgroundImage;
+      pick(ids.here);
+      freeze(0);
+      const reversal = x(original);
+      const restored = hash === el.style.backgroundImage;
+      el.getAnimations({ subtree: true }).forEach((m) => m.finish());
+      const local = el.firstElementChild!;
+      pick(ids.far);
+      freeze(80);
+      const opacity = Number(getComputedStyle(local).opacity);
+      const farTravel = x(local);
+      const anchored = before === dot();
+      el.getAnimations({ subtree: true }).forEach((m) => m.finish());
+      return {
+        steady,
+        left,
+        right,
+        moved,
+        reversal,
+        restored,
+        opacity,
+        farTravel,
+        anchored,
+      };
+    },
+    { here: here.id, near: near.id, far: far.id, same: same.id },
+  );
+  expect(result.steady).toBe(true);
+  expect(result.left).toBeLessThan(0);
+  expect(result.right).toBeGreaterThan(0);
+  expect(result.moved).toBe(true);
+  expect(result.reversal).toBeCloseTo(result.left, 3);
+  expect(result.restored).toBe(true);
+  expect(result.opacity).toBeGreaterThan(0);
+  expect(result.opacity).toBeLessThan(1);
+  expect(result.farTravel).toBe(0);
+  expect(result.anchored).toBe(true);
+  await expect(map.locator('> div')).toHaveCount(1);
+  await expect(map).toHaveAttribute('title', /30\.0000/);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.locator('#related button').first().click();
+  expect(
+    await map.evaluate((el) => el.getAnimations({ subtree: true }).length),
+  ).toBe(0);
+});
+
+test('All photos stays put as the arrow gives way to About during the return', async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto('/');
+  const print = page.locator('.print').first();
+  const nav = page.getByRole('navigation', { name: 'Archive' });
+  const heading = nav.locator('h1');
+  const back = nav.locator('#back');
+  const about = nav.locator('a');
+  await print.waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  const anchor = await heading.boundingBox();
+  if (isMobile) await print.tap();
+  else await print.click();
+  await expect(back).toBeFocused();
+  await expect(about).toHaveJSProperty('inert', true);
+  await expect(about).toHaveCSS('opacity', '0');
+  expect(await heading.boundingBox()).toEqual(anchor);
+  await page.evaluate(() => {
+    document.addEventListener(
+      'click',
+      () => document.getAnimations().forEach((move) => move.pause()),
+      { once: true },
+    );
+  });
+  if (isMobile) await back.tap();
+  else await back.click();
+  await expect(page).toHaveURL('/');
+  await expect(about).toHaveJSProperty('inert', true);
+  const mid = await nav.evaluate((el) => {
+    document.getAnimations().forEach((move) => (move.currentTime = 80));
+    return {
+      arrow: Number(getComputedStyle(el.querySelector('button')!).opacity),
+      about: Number(getComputedStyle(el.querySelector('a')!).opacity),
+    };
+  });
+  expect(mid.arrow).toBeGreaterThan(0);
+  expect(mid.arrow).toBeLessThan(1);
+  expect(mid.about).toBeGreaterThan(0);
+  expect(mid.about).toBeLessThan(0.72);
+  await expect(nav).toHaveCSS('opacity', '1');
+  await expect(nav).toHaveCSS('mix-blend-mode', 'difference');
+  expect(await heading.boundingBox()).toEqual(anchor);
+  await page.evaluate(() =>
+    document.getAnimations().forEach((a) => a.finish()),
+  );
+  await expect(print).toBeFocused();
+  await expect(back).toHaveJSProperty('inert', true);
+  await expect(about).toHaveJSProperty('inert', false);
+  await expect(about).toHaveCSS('opacity', '0.72');
+  expect(await heading.boundingBox()).toEqual(anchor);
+  await expect(nav).toHaveCSS('opacity', '0');
+  expect(
+    await about.evaluate((el) => {
+      const { x, y } = el.getBoundingClientRect();
+      return document.elementFromPoint(x + 5, y + 20)?.closest('#title');
+    }),
+  ).toBeNull();
+});
+
+test('browser Forward can interrupt Back without leaving stale navigation', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const print = page.locator('.print').first();
+  const nav = page.locator('#title');
+  const about = nav.locator('a');
+  await print.click();
+  await expect(about).toHaveCSS('opacity', '0');
+  await page.evaluate(() => {
+    window.addEventListener(
+      'popstate',
+      () => {
+        for (const move of document.getAnimations()) {
+          move.pause();
+          move.currentTime = 100;
+        }
+      },
+      { once: true },
+    );
+  });
+  await page.goBack();
+  const opacity = await about.evaluate((el) =>
+    Number(getComputedStyle(el).opacity),
+  );
+  expect(opacity).toBeGreaterThan(0);
+  expect(opacity).toBeLessThan(0.72);
+  await page.goForward();
+  await expect(nav.getByRole('button', { name: '← All photos' })).toBeFocused();
+  await expect(about).toHaveCSS('opacity', '0');
+  await page.goBack();
+  await expect(print).toBeFocused();
+  await expect(nav.getByRole('link', { name: 'About' })).toHaveCSS(
+    'opacity',
+    '0.72',
+  );
+});
+
+test('reduced motion switches the navigation immediately and keeps keyboard order', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const print = page.locator('.print').first();
+  const nav = page.locator('#title');
+  const animations = () =>
+    nav.evaluate((el) => el.getAnimations({ subtree: true }).length);
+  await print.focus();
+  await page.keyboard.press('Enter');
+  await expect(nav.locator('#back')).toBeFocused();
+  expect(await animations()).toBe(0);
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#related button').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(print).toBeFocused();
+  expect(await animations()).toBe(0);
+  await page.keyboard.press('Home');
+  await expect(nav.getByRole('link', { name: 'About' })).toBeFocused();
+});

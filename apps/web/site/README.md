@@ -38,11 +38,23 @@ public read-only data; no Cloudflare login is needed locally.
   print. Enter or Space opens it. Vercel UI SDK's `spatialMove` from
   `@ui-sdk/core` chooses the focus target from the visible buttons only.
   Changing the photo via a related print turns just the changed settings
-  around their arc centres. The scales share the photo's 300ms timing.
+  around their arc centres. The scales share the photo's timing.
   A second change interrupts from the visible angles; the indices stay fixed.
+- On a phone, swipe the main photo to move through the original and its
+  three nearest frames, or tap one of the three shortcuts below. Only the
+  selected shortcut changes, swapping with the previous photo. A horizontal
+  drag follows the finger, then settles in 200ms or cancels in 170ms. A tap
+  dissolves in place in 180ms. Vertical drags still scroll the detail.
+  Desktop keeps the 300ms flight from the selected print.
+- Nearby terrain moves under the fixed dot by the change in projected crop
+  center. Changes larger than a third of the crop in either axis dissolve;
+  an identical center reuses the map. Six rendered crops are kept for
+  reversals. Missing locations hide the map rather than implying a route.
 - The top-left navigation fades away after 2.4 seconds. Move to the corner,
   focus the About link with Tab or Home, or tap empty space to reveal it.
   It sits directly over the full-height canvas, with no header surface or clip.
+  The same heading stays in place while the arrow fades out and About
+  returns. Auto-hide starts once the returning print lands.
   `/about` shows regional photograph density, then pairs each camera with
   three photographs chosen from its public EXIF records. Returning keeps
   the same camera. A direct visit to `/about` needs neither the field nor

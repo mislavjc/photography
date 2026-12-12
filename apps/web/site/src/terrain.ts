@@ -7,8 +7,8 @@ export class TerrainError extends Data.TaggedError('TerrainError')<{
   cause: unknown;
 }> {}
 
-const width = 336;
-const height = 252;
+export const width = 336;
+export const height = 252;
 const colors = [
   [140, 192, 220],
   [168, 198, 134],

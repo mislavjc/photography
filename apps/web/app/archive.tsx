@@ -14,6 +14,9 @@ export function Archive() {
       />
       <div id="archive">
         <nav id="title" aria-label="Archive">
+          <button type="button" id="back" aria-label="← All photos" inert>
+            <span>←</span>
+          </button>
           <h1>All photos</h1>
           <Link href="/about" prefetch={false}>
             About
@@ -23,9 +26,6 @@ export function Archive() {
           <div id="prints" />
         </section>
         <section id="detail" aria-label="Photo" hidden>
-          <button type="button" id="back">
-            ← All photos
-          </button>
           <div id="stage">
             <div id="frame" />
             <div id="map" />

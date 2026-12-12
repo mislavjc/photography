@@ -1,13 +1,19 @@
 export function navigation(canvas: HTMLElement, signal: AbortSignal) {
   const title = document.querySelector<HTMLElement>('#title')!;
-  const link = title.querySelector('a');
+  const back = title.querySelector<HTMLButtonElement>('#back')!;
+  const heading = title.querySelector('h1')!;
+  const link = title.querySelector('a')!;
   let timer = 0;
   let near = false;
   let touch = false;
-  function reveal() {
+  function reveal(view: 'home' | 'photo' | 'returning' = 'home') {
     clearTimeout(timer);
     title.classList.remove('quiet');
-    timer = window.setTimeout(() => title.classList.add('quiet'), 2400);
+    back.inert = view !== 'photo';
+    heading.inert = view === 'photo';
+    link.inert = view !== 'home';
+    if (view === 'home' && !signal.aborted)
+      timer = window.setTimeout(() => title.classList.add('quiet'), 2400);
   }
   window.addEventListener(
     'pointermove',
@@ -44,7 +50,7 @@ export function navigation(canvas: HTMLElement, signal: AbortSignal) {
   document.addEventListener(
     'keydown',
     (event) => {
-      if (event.key !== 'Home' || canvas.inert || !link) return;
+      if (event.key !== 'Home' || canvas.inert) return;
       event.preventDefault();
       link.focus({ preventScroll: true });
     },
@@ -52,5 +58,5 @@ export function navigation(canvas: HTMLElement, signal: AbortSignal) {
   );
   signal.addEventListener('abort', () => clearTimeout(timer));
   reveal();
-  return { title, link, reveal };
+  return { back, link, reveal };
 }

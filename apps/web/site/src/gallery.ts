@@ -1,11 +1,13 @@
 import { spatialMove } from '@ui-sdk/core';
-import * as Effect from 'effect/Effect';
+import type * as Effect from 'effect/Effect';
 import type { Photo } from './archive';
 import { neighbours } from './collection';
 import { field } from './field';
+import { minimap } from './minimap';
 import { navigation } from './navigation';
 import { decoded, placeholder } from './placeholder';
 import { arcAngle, scales, settings } from './scales';
+import { swipe } from './swipe';
 
 export interface Media {
   image: (photo: Photo, width: number) => string;
@@ -20,8 +22,12 @@ function describe(photo: Photo) {
     .join(' · ');
 }
 
-function fit(image: HTMLImageElement, photo: Photo) {
-  const { width, height } = image.parentElement!.getBoundingClientRect();
+function fit(
+  image: HTMLImageElement,
+  photo: Photo,
+  frame = image.parentElement!,
+) {
+  const { width, height } = frame.getBoundingClientRect();
   const scale = Math.min(width / photo.w, height / photo.h);
   image.style.width = `${photo.w * scale}px`;
   image.style.height = `${photo.h * scale}px`;
@@ -123,18 +129,27 @@ export function gallery(
   const map = document.querySelector<HTMLElement>('#map')!;
   const related = document.querySelector<HTMLElement>('#related')!;
   const engraving = document.querySelector<HTMLElement>('#scales')!;
-  const back = document.querySelector<HTMLButtonElement>('#back')!;
   const phone = matchMedia('(max-width: 800px), (max-height: 570px)');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
   const controller = new AbortController();
   const { signal } = controller;
-  const { title, link, reveal } = navigation(canvas, signal);
+  const { back, link, reveal } = navigation(canvas, signal);
   let origin: HTMLButtonElement;
   let current: Photo | undefined;
-  let cancelTerrain: (() => void) | undefined;
+  const relief = minimap(map, media.map, reduced);
   let returning: (() => void) | undefined;
+  let sequence: Photo[] = [];
   const controls = [map, engraving, related];
+  function select(photo: Photo, button: HTMLButtonElement, shift = 0) {
+    if (returning) return;
+    if (routes) {
+      const path = `/photo/${photo.id}`;
+      if (current) history.replaceState(history.state, '', path);
+      else history.pushState({ fromCanvas: true }, '', path);
+    }
+    open(photo, button, !reduced.matches, shift);
+  }
   function print(photo: Photo, isRelated: boolean) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -154,15 +169,7 @@ export function gallery(
       button.className = 'print';
     }
     button.append(image);
-    button.onclick = () => {
-      if (returning) return;
-      if (routes) {
-        const path = `/photo/${photo.id}`;
-        if (current) history.replaceState(history.state, '', path);
-        else history.pushState({ fromCanvas: true }, '', path);
-      }
-      open(photo, button, !reduced.matches);
-    };
+    button.onclick = () => select(photo, button);
     return button;
   }
   const surface = field(
@@ -172,7 +179,81 @@ export function gallery(
     media.image,
     signal,
   );
+  function shortcuts(photo: Photo) {
+    const others = neighbours(photos, photo).slice(0, phone.matches ? 3 : 4);
+    sequence = phone.matches ? [photo, ...others] : [];
+    related.replaceChildren(...others.map((p) => print(p, true)));
+  }
+  function neighbour(direction: number) {
+    if (!current || returning || sequence.length < 2) return;
+    const index = sequence.indexOf(current);
+    const photo =
+      sequence[(index + direction + sequence.length) % sequence.length]!;
+    const button = related.querySelector<HTMLButtonElement>(
+      `[data-id="${photo.id}"]`,
+    );
+    if (button) return { photo, button };
+  }
+  const slides = swipe(
+    frame,
+    () => !!current && !returning && sequence.length >= 2,
+    (direction) => {
+      const next = neighbour(direction);
+      if (!next) return;
+      const image = next.button
+        .querySelector('img')!
+        .cloneNode() as HTMLImageElement;
+      fit(image, next.photo, frame);
+      return image;
+    },
+    (direction, shift) => {
+      const next = neighbour(direction);
+      if (next) select(next.photo, next.button, shift);
+    },
+    reduced,
+    signal,
+  );
+  let tap: Touch | undefined;
+  related.addEventListener(
+    'touchstart',
+    (event) => {
+      tap =
+        phone.matches && event.touches.length === 1
+          ? event.touches[0]
+          : undefined;
+    },
+    { signal, passive: true },
+  );
+  related.addEventListener(
+    'touchend',
+    (event) => {
+      const start = tap;
+      tap = undefined;
+      const end = event.changedTouches[0];
+      if (
+        !start ||
+        !end ||
+        !event.cancelable ||
+        start.identifier !== end.identifier ||
+        Math.hypot(end.clientX - start.clientX, end.clientY - start.clientY) > 8
+      )
+        return;
+      const button = (event.target as Element).closest('button');
+      if (
+        !button ||
+        !button.contains(document.elementFromPoint(end.clientX, end.clientY))
+      )
+        return;
+      event.preventDefault();
+      button.click();
+    },
+    { signal, passive: false },
+  );
   function instruments(photo: Photo, turn?: KeyframeAnimationOptions) {
+    const start =
+      turn && phone.matches
+        ? engraving.getBoundingClientRect().left
+        : undefined;
     if (turn)
       turnScales(engraving.querySelector('svg')!, photo, phone.matches, turn);
     else engraving.innerHTML = scales(photo, phone.matches);
@@ -186,40 +267,24 @@ export function gallery(
         )
         .join(', '),
     );
-    related.replaceChildren(
-      ...neighbours(photos, photo).map((p) => print(p, true)),
-    );
-    cancelTerrain?.();
-    map.replaceChildren();
-    map.removeAttribute('title');
-    map.removeAttribute('aria-label');
-    map.style.backgroundImage = '';
-    map.hidden = photo.lat === null || photo.lon === null;
-    if (photo.lat !== null && photo.lon !== null) {
-      map.style.backgroundImage = `url("${placeholder(photo.terrainHash)}")`;
-      const label = `${photo.lat.toFixed(4)}, ${photo.lon.toFixed(4)}`;
-      map.title = `Camera location: ${label} · Elevation: AWS Terrain Tiles`;
-      map.setAttribute('aria-label', map.title);
-      map.setAttribute('role', 'img');
-      cancelTerrain = Effect.runCallback(
-        media.map({ ...photo, lat: photo.lat, lon: photo.lon }).pipe(
-          Effect.match({
-            onFailure: () => {
-              if (current === photo && !photo.terrainHash)
-                map.textContent = label;
-            },
-            onSuccess: (terrain) => {
-              if (current === photo) map.replaceChildren(terrain);
-            },
-          }),
-        ),
-      );
+    relief.update(photo, turn);
+    if (start !== undefined) {
+      const delta = start - engraving.getBoundingClientRect().left;
+      if (delta) engraving.animate({ translate: [`${delta}px`, '0px'] }, turn);
     }
   }
-  function open(photo: Photo, source: HTMLButtonElement, animate: boolean) {
+  function open(
+    photo: Photo,
+    source: HTMLButtonElement,
+    animate: boolean,
+    shift = 0,
+  ) {
     surface.stop();
     returning?.();
-    const switching = current !== undefined;
+    const previous = current;
+    const switching = previous !== undefined;
+    const mobile = switching && phone.matches;
+    const old = frame.querySelector('img');
     const thumbnail = source.querySelector('img')!;
     const from = thumbnail.getBoundingClientRect();
     if (!switching) {
@@ -228,24 +293,31 @@ export function gallery(
       canvas.inert = true;
       source.style.visibility = 'hidden';
       canvas.style.opacity = '0';
-      title.hidden = true;
+      reveal('photo');
       detail.hidden = false;
     }
+    if (mobile && related.contains(source) && sequence.includes(photo)) {
+      const replacement = print(previous, true);
+      if (old?.naturalWidth) replacement.querySelector('img')!.src = old.src;
+      source.replaceWith(replacement);
+    } else shortcuts(photo);
     current = photo;
-    detail.scrollTop = 0;
-    frame.style.setProperty('--ratio', `${photo.w}/${photo.h}`);
+    if (!mobile) detail.scrollTop = 0;
     const hero = new Image();
     hero.src = thumbnail.currentSrc || placeholder(photo.thumbhash);
     hero.alt = describe(photo);
+    if (!mobile || !animate) slides.reset();
     frame.replaceChildren(hero);
-    const duration = switching ? 300 : 400;
+    const duration = mobile ? (shift ? 200 : 180) : switching ? 300 : 400;
     const timing = { duration, easing: 'cubic-bezier(.22,.64,.22,1)' };
     if (switching)
       engraving.getAnimations().forEach((animation) => animation.cancel());
     instruments(photo, switching && animate ? timing : undefined);
     fit(hero, photo);
     back.focus({ preventScroll: true });
-    if (animate) {
+    if (animate && mobile && old) {
+      slides.change(hero, old, shift, timing);
+    } else if (animate) {
       if (!switching)
         canvas.animate(
           { opacity: [1, 0] },
@@ -283,7 +355,9 @@ export function gallery(
   }
   function close(animate: boolean) {
     if (!current || returning) return;
-    cancelTerrain?.();
+    reveal('returning');
+    slides.reset();
+    relief.stop();
     const hero = frame.querySelector('img')!;
     const target = surface.button(current);
     const finish = () => {
@@ -291,7 +365,6 @@ export function gallery(
       returning = undefined;
       detail.hidden = true;
       frame.replaceChildren();
-      title.hidden = false;
       if (routes) document.title = 'All photos — Mislav Jovanic';
       reveal();
       canvas.inert = false;
@@ -415,12 +488,28 @@ export function gallery(
     },
     { signal },
   );
-  function resetScales() {
-    if (current && !returning)
-      engraving.innerHTML = scales(current, phone.matches);
-  }
-  phone.addEventListener('change', resetScales, { signal });
-  reduced.addEventListener('change', resetScales, { signal });
+  phone.addEventListener(
+    'change',
+    () => {
+      if (current && !returning) {
+        slides.reset();
+        shortcuts(current);
+        engraving.innerHTML = scales(current, phone.matches);
+      }
+    },
+    { signal },
+  );
+  reduced.addEventListener(
+    'change',
+    () => {
+      if (reduced.matches && current) {
+        detail
+          .getAnimations({ subtree: true })
+          .forEach((motion) => motion.finish());
+      }
+    },
+    { signal },
+  );
   function showAbout(visible: boolean) {
     if (!about || !archive) return;
     surface.stop();
@@ -484,7 +573,7 @@ export function gallery(
   }
   return () => {
     controller.abort();
-    cancelTerrain?.();
+    relief.stop();
     returning?.();
     back.onclick = null;
     canvas.querySelector('#prints')!.replaceChildren();
