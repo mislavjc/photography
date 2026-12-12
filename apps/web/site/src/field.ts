@@ -18,6 +18,8 @@ export function field(
   url: (photo: Photo, width: number) => string,
   signal: AbortSignal,
   suspended = false,
+  initial = home,
+  onMove?: () => void,
 ) {
   const layer = viewport.querySelector<HTMLElement>('#prints')!;
   const world = layout(photos, viewport.clientWidth);
@@ -26,7 +28,7 @@ export function field(
   const retained = new Map<number, Print>();
   const pending = new Set<number>();
   let active = 0;
-  let camera: Camera = home;
+  let camera: Camera = initial;
   let width = viewport.clientWidth;
   let height = viewport.clientHeight;
   let frame = 0;
@@ -203,6 +205,7 @@ export function field(
       ),
       zoom,
     };
+    onMove?.();
     if (scaleTimer || zoom <= 0.5 || resolution !== targetWidth()) {
       clearTimeout(scaleTimer);
       scaleTimer = window.setTimeout(() => {
@@ -343,8 +346,12 @@ export function field(
   });
   layer.style.width = `${world.width}px`;
   layer.style.height = `${world.height}px`;
+  if (initial !== home) apply(initial);
   draw();
   return {
+    get camera() {
+      return camera;
+    },
     stop,
     resume() {
       if (!suspended) return;

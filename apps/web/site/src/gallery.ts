@@ -1,6 +1,7 @@
 import { spatialMove } from '@ui-sdk/core';
 import type * as Micro from 'effect/Micro';
 import type { Photo } from './archive';
+import { savedCamera } from './camera';
 import { neighbours } from './collection';
 import { field } from './field';
 import { minimap } from './minimap';
@@ -148,11 +149,28 @@ export function gallery(
   const { signal } = controller;
   const { back, link, reveal } = navigation(canvas, signal);
   let origin: HTMLButtonElement;
+  let originId: string;
   let current: Photo | undefined;
   const relief = minimap(map, media.map, reduced);
   let returning: (() => void) | undefined;
   let sequence: Photo[] = [];
   const controls = [map, engraving, related];
+  let saveTimer = 0;
+  function remember() {
+    clearTimeout(saveTimer);
+    saveTimer = 0;
+    window.removeEventListener('beforeunload', remember);
+    if (location.pathname === '/')
+      history.replaceState({ ...history.state, camera: surface.camera }, '');
+  }
+  function moved() {
+    if (location.pathname !== '/' || canvas.inert) return;
+    if (!saveTimer)
+      window.addEventListener('beforeunload', remember, { signal });
+    clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(remember, 150);
+  }
+  signal.addEventListener('abort', () => clearTimeout(saveTimer));
   function sharpen(image: HTMLImageElement, photo: Photo) {
     const ratio = devicePixelRatio * (window.visualViewport?.scale ?? 1);
     if (image.naturalWidth >= Math.min(1920, Math.ceil(image.width * ratio)))
@@ -171,7 +189,14 @@ export function gallery(
     if (routes) {
       const path = `/photo/${photo.id}`;
       if (current) history.replaceState(history.state, '', path);
-      else history.pushState({ fromCanvas: true }, '', path);
+      else {
+        remember();
+        history.pushState(
+          { fromCanvas: true, camera: surface.camera, origin: photo.id },
+          '',
+          path,
+        );
+      }
     }
     open(photo, button, !reduced.matches, shift);
   }
@@ -206,6 +231,8 @@ export function gallery(
     media.image,
     signal,
     !!cover?.isConnected,
+    routes ? savedCamera(history.state?.camera) : undefined,
+    routes ? moved : undefined,
   );
   function shortcuts(photo: Photo) {
     const others = neighbours(photos, photo).slice(0, phone.matches ? 3 : 4);
@@ -318,6 +345,7 @@ export function gallery(
     if (!switching) {
       if (routes) document.title = 'Photograph — Mislav Jovanic';
       origin = source;
+      originId = history.state?.origin ?? photo.id;
       canvas.inert = true;
       source.style.visibility = 'hidden';
       canvas.style.opacity = '0';
@@ -390,6 +418,10 @@ export function gallery(
   function close(animate: boolean) {
     if (!current || returning) return;
     surface.resume();
+    if (!origin.isConnected) {
+      const source = photos.find((photo) => photo.id === originId);
+      if (source) origin = surface.button(source) ?? origin;
+    }
     reveal('returning');
     slides.reset();
     relief.stop();
@@ -406,7 +438,7 @@ export function gallery(
       canvas.style.opacity = '';
       origin.style.visibility = '';
       if (target) target.style.visibility = '';
-      origin.focus({ preventScroll: true });
+      (origin.isConnected ? origin : canvas).focus({ preventScroll: true });
     };
     if (!animate || reduced.matches) {
       finish();
@@ -460,7 +492,7 @@ export function gallery(
     if (returning || !current) return;
     if (routes) {
       if (history.state?.fromCanvas) history.back();
-      else history.replaceState(null, '', '/');
+      else history.replaceState({ camera: surface.camera }, '', '/');
     }
     close(animate);
   }
@@ -579,6 +611,7 @@ export function gallery(
         if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey)
           return;
         event.preventDefault();
+        remember();
         history.pushState({ fromAbout: true }, '', '/about');
         showAbout(true);
         about?.querySelector('a')?.focus({ preventScroll: true });

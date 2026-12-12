@@ -14,7 +14,7 @@ export function atlas(hidden = false) {
       : html`style="background-image:url('${placeholder(hash)}')"`;
   return html`
     <section id="about" aria-label="About" ${hidden && html`hidden`}>
-      <a id="about-back" href="/">← All photos</a>
+      <a id="about-back" href="/" aria-label="← All photos">All photos</a>
       <div class="atlas">
         <header>
           <p>I’m Mislav Jovanic. This is my photo archive.</p>

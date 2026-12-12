@@ -28,6 +28,17 @@ public read-only data; no Cloudflare login is needed locally.
 
 ## Navigate All photos
 
+The back controls share a 16px mask rendered at 4× from Central Icons
+`IconArrowLeft`, square outlined, radius 0, stroke 1.5 (1.2.38). Only this
+render is embedded in the app under the [Central license](https://iconists.co/license).
+Building the site needs neither a private package nor a license key.
+
+- Refresh keeps the pan and zoom for the current history entry. The URL
+  still chooses the photo or About page. After refreshing either view,
+  **All photos** returns to the originating canvas. New tabs and direct
+  links do not read another tab’s position. Camera saves happen after
+  motion settles, on navigation, or just before a pending reload, without
+  using local or session storage.
 - Drag a print or the space between prints, swipe with one finger, or scroll
   with two fingers on a trackpad. A flick keeps moving until it settles.
   Press anywhere on the canvas to stop it, or pause before releasing for

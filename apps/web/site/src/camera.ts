@@ -3,6 +3,18 @@ export type Camera = Point & { zoom: number };
 
 export const home: Camera = { x: 0, y: 0, zoom: 1 };
 
+export function savedCamera(value: unknown): Camera {
+  if (!value || typeof value !== 'object') return home;
+  const { x, y, zoom } = value as Camera;
+  return Number.isFinite(x) &&
+    Number.isFinite(y) &&
+    Number.isFinite(zoom) &&
+    zoom >= 0.25 &&
+    zoom <= 5
+    ? { x, y, zoom }
+    : home;
+}
+
 export function move(
   camera: Camera,
   from: Point,
