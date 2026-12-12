@@ -223,6 +223,7 @@ export function gallery(
     const thumbnail = source.querySelector('img')!;
     const from = thumbnail.getBoundingClientRect();
     if (!switching) {
+      if (routes) document.title = 'Photograph — Mislav Jovanic';
       origin = source;
       canvas.inert = true;
       source.style.visibility = 'hidden';
@@ -291,6 +292,7 @@ export function gallery(
       detail.hidden = true;
       frame.replaceChildren();
       title.hidden = false;
+      if (routes) document.title = 'All photos — Mislav Jovanic';
       reveal();
       canvas.inert = false;
       canvas.style.opacity = '';

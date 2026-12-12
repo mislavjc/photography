@@ -101,6 +101,39 @@ test('navigate visible related prints by keyboard and return focus to the origin
   await expect(page).toHaveURL('/');
 });
 
+test('home and direct photograph links identify the right social card', async ({
+  page,
+}) => {
+  const id = photos[1]!.id;
+  for (const route of ['/', `/photo/${id}`, `/${id}.jpg`]) {
+    await page.goto(route);
+    const home = route === '/';
+    const title = `${home ? 'All photos' : 'Photograph'} — Mislav Jovanic`;
+    const image = `https://photos.mislavjc.com/${home ? 'og-home.png' : `og/${id}`}`;
+    for (const [key, prefix] of [
+      ['property', 'og'],
+      ['name', 'twitter'],
+    ]) {
+      await expect(
+        page.locator(`meta[${key}="${prefix}:title"]`),
+      ).toHaveAttribute('content', title);
+      await expect(
+        page.locator(`meta[${key}="${prefix}:image"]`),
+      ).toHaveAttribute('content', image);
+    }
+    await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute(
+      'content',
+      'summary_large_image',
+    );
+    await expect(page).toHaveTitle(title);
+    if (!home) {
+      await expect(page.locator('#detail')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page).toHaveTitle('All photos — Mislav Jovanic');
+    }
+  }
+});
+
 test('legacy URLs, keyboard, reduced motion and missing GPS', async ({
   page,
 }) => {

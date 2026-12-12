@@ -151,9 +151,14 @@ search Worker. The repo root's infrastructure commands manage those separately.
   thumbnails and larger WebP variants from the same public photo origin.
   The map renders zoom-12 [Terrarium elevation tiles](https://registry.opendata.aws/terrain-tiles/)
   through a read-only Worker endpoint. Bands represent relative elevations, not a
-  road or shoreline survey. No GPS means no map. A tile failure shows coordinates.
-- `/map`, `/timeline`, semantic search, theme controls, analytics, server-rendered
-  Open Graph images and legacy-domain redirects are not carried over. Unknown
+  road or shoreline survey. No GPS means no map. A tile failure retains the
+  terrain preview, or shows coordinates when no preview exists.
+- Home and direct photo links include Open Graph and large Twitter cards.
+  The four dusk prints are a static 1200×630 PNG. `/og/<uuid>` looks up an
+  archive entry and renders its uncropped JPEG and available settings with
+  Next's `ImageResponse`. The Worker caches the result for 24 hours.
+- `/map`, `/timeline`, semantic search, theme controls, analytics and
+  legacy-domain redirects are not carried over. Unknown
   navigation paths return to the canvas. Review these gaps before cutover.
 - The old CLI's authenticated `POST /api/revalidate` has no equivalent yet.
   The new manifest cache refreshes on a five-minute TTL instead. Keep the CLI,
