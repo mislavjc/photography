@@ -43,8 +43,14 @@ img {
   -webkit-user-drag: none;
   object-fit: contain;
 }
+a {
+  color: inherit;
+  text-decoration: none;
+  touch-action: manipulation;
+}
 #title,
-#back {
+#back,
+#about-back {
   position: fixed;
   top: calc(12px + env(safe-area-inset-top));
   left: calc(32px + env(safe-area-inset-left));
@@ -54,7 +60,76 @@ img {
   z-index: 2;
 }
 #title {
+  display: flex;
+  gap: 20px;
+  color: white;
+  mix-blend-mode: difference;
   pointer-events: none;
+  user-select: none;
+  transition: opacity 150ms ease-out;
+}
+#title h1,
+.equipment h2 {
+  margin: 0;
+  font: inherit;
+}
+#title a {
+  opacity: 0.72;
+  min-width: 44px;
+}
+#title:not(.quiet) a,
+#title:focus-within a,
+#title a:hover {
+  pointer-events: auto;
+}
+#title.quiet:not(:focus-within):not(:has(a:hover)) {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 320ms ease-out;
+}
+#title:focus-within {
+  transition: none;
+}
+#archive[inert] {
+  visibility: hidden;
+}
+#about {
+  position: fixed;
+  inset: 0;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  padding: calc(64px + env(safe-area-inset-top)) 16px
+    calc(64px + env(safe-area-inset-bottom));
+}
+.equipment {
+  width: min(520px, 100%);
+  min-width: 0;
+  display: grid;
+  gap: 48px;
+  line-height: 14px;
+}
+.equipment header {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.equipment header div {
+  text-align: right;
+}
+.examples {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.examples > div {
+  background-size: 100% 100%;
+}
+.examples img {
+  width: 100%;
+  height: auto;
+  opacity: 0;
 }
 #status {
   position: fixed;
@@ -82,7 +157,6 @@ img {
   display: none;
 }
 #canvas {
-  top: calc(64px + env(safe-area-inset-top));
   cursor: grab;
   user-select: none;
   touch-action: none;
@@ -90,6 +164,9 @@ img {
 #canvas.dragging,
 #canvas.dragging button {
   cursor: grabbing;
+}
+#canvas:is(.dragging, .coasting) .print {
+  pointer-events: none;
 }
 #prints {
   position: relative;
@@ -103,8 +180,10 @@ img {
   touch-action: none;
   background: #f4f4f2;
 }
-.print img:not([src]) {
-  opacity: 0;
+.print img[src^='data:image/png'],
+#related img[src^='data:image/png'],
+#frame img[src^='data:image/png'] {
+  object-fit: fill;
 }
 .print img,
 #frame img,
@@ -137,6 +216,8 @@ img {
 }
 #map {
   grid-area: 1 / 1;
+  background-color: #d4dbd1;
+  background-size: 100% 100%;
   width: min(12vw, 168px);
   position: relative;
   aspect-ratio: 4 / 3;
@@ -162,9 +243,6 @@ img {
   outline: 1px solid #1118;
   outline-offset: 3px;
 }
-#map:not(:has(canvas, img))::after {
-  content: none;
-}
 #scales {
   grid-area: 2 / 2;
   width: min(100%, 587px);
@@ -189,6 +267,9 @@ img {
   min-height: 44px;
 }
 @media (hover: hover) and (pointer: fine) {
+  #title a:hover {
+    opacity: 1;
+  }
   button img {
     transition: opacity 130ms ease-out;
   }
@@ -199,14 +280,13 @@ img {
 }
 @media (max-width: 800px), (max-height: 570px) {
   #title,
-  #back {
+  #back,
+  #about-back {
     left: calc(16px + env(safe-area-inset-left));
     top: env(safe-area-inset-top);
   }
-  #canvas {
-    top: calc(48px + env(safe-area-inset-top));
-  }
-  #back {
+  #back,
+  #about-back {
     position: absolute;
   }
   #stage {
@@ -251,5 +331,11 @@ img {
   }
   #related button:nth-child(n + 4) {
     display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #title,
+  #title.quiet:not(:focus-within):not(:has(a:hover)) {
+    transition: none;
   }
 }

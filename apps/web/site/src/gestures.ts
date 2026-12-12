@@ -24,13 +24,14 @@ export function gestures(
     reset: () => void;
     wheel: (anchor: Point, factor: number) => void;
     glide: (velocity: Point) => void;
-    stop: () => void;
+    stop: () => boolean;
   },
   signal: AbortSignal,
 ) {
   const pointers = new Map<number, Point>();
   let previous: ReturnType<typeof gesture>;
   let dragging = false;
+  let grabbed = false;
   let pinching = false;
   let lastTime = 0;
   let velocity: Point = { x: 0, y: 0 };
@@ -51,7 +52,7 @@ export function gestures(
     (event) => {
       if (event.button !== 0 || pointers.size >= 2) return;
       if (!pointers.size) {
-        stop();
+        grabbed = stop();
         origin = surface.getBoundingClientRect();
         dragging = false;
         pinching = false;
@@ -83,9 +84,9 @@ export function gestures(
         surface.setPointerCapture(event.pointerId);
         surface.classList.add('dragging');
       }
-      if (event.pointerType === 'touch' && !pinching) {
+      if (!pinching) {
         const dt = Math.max(4, event.timeStamp - lastTime);
-        const weight = 1 - Math.exp(-dt / 36);
+        const weight = 1 - Math.exp(-dt / 32);
         velocity.x +=
           (((next.x - previous.x) * 1000) / dt - velocity.x) * weight;
         velocity.y +=
@@ -108,14 +109,11 @@ export function gestures(
     previous = gesture(pointers);
     if (previous) return;
     surface.classList.remove('dragging');
-    if (
-      event.type === 'pointerup' &&
-      event.pointerType === 'touch' &&
-      dragging &&
-      !pinching &&
-      event.timeStamp - lastTime < 60
-    )
-      glide(velocity);
+    if (event.type !== 'pointerup' || !dragging || pinching) return;
+    const idle = event.timeStamp - lastTime;
+    if (idle >= 90) return;
+    const carry = Math.min(1, (90 - idle) / 65);
+    glide({ x: velocity.x * carry, y: velocity.y * carry });
   }
   surface.addEventListener('pointerup', finish, { signal });
   surface.addEventListener('pointercancel', finish, { signal });
@@ -139,7 +137,7 @@ export function gestures(
   surface.addEventListener(
     'click',
     (event) => {
-      if (dragging && event.detail !== 0) {
+      if ((dragging || grabbed) && event.detail !== 0) {
         event.preventDefault();
         event.stopPropagation();
       }

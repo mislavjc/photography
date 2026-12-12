@@ -2,6 +2,8 @@ import * as Effect from 'effect/Effect';
 import type { Photo } from './archive';
 import { neighbours } from './collection';
 import { field } from './field';
+import { navigation } from './navigation';
+import { decoded, placeholder } from './placeholder';
 import { scales, settings } from './scales';
 
 export interface Media {
@@ -37,7 +39,8 @@ export function gallery(
 ) {
   const canvas = document.querySelector<HTMLElement>('#canvas')!;
   const detail = document.querySelector<HTMLElement>('#detail')!;
-  const title = document.querySelector<HTMLElement>('#title')!;
+  const about = document.querySelector<HTMLElement>('#about');
+  const archive = document.querySelector<HTMLElement>('#archive');
   const frame = document.querySelector<HTMLElement>('#frame')!;
   const map = document.querySelector<HTMLElement>('#map')!;
   const related = document.querySelector<HTMLElement>('#related')!;
@@ -48,6 +51,7 @@ export function gallery(
 
   const controller = new AbortController();
   const { signal } = controller;
+  const { title, link, reveal } = navigation(canvas, signal);
   let origin: HTMLButtonElement;
   let current: Photo | undefined;
   let cancelTerrain: (() => void) | undefined;
@@ -61,8 +65,14 @@ export function gallery(
     const image = new Image();
     image.alt = describe(photo);
     image.draggable = false;
-    if (isRelated) image.src = media.image(photo, 480);
-    else {
+    image.src = placeholder(photo.thumbhash);
+    if (isRelated) {
+      void decoded(media.image(photo, 480))
+        .then((src) => {
+          image.src = src;
+        })
+        .catch(() => {});
+    } else {
       button.className = 'print';
     }
     button.append(image);
@@ -101,8 +111,12 @@ export function gallery(
     );
     cancelTerrain?.();
     map.replaceChildren();
+    map.removeAttribute('title');
+    map.removeAttribute('aria-label');
+    map.style.backgroundImage = '';
     map.hidden = photo.lat === null || photo.lon === null;
     if (photo.lat !== null && photo.lon !== null) {
+      map.style.backgroundImage = `url("${placeholder(photo.terrainHash)}")`;
       const label = `${photo.lat.toFixed(4)}, ${photo.lon.toFixed(4)}`;
       map.title = `Camera location: ${label} · Elevation: AWS Terrain Tiles`;
       map.setAttribute('aria-label', map.title);
@@ -111,10 +125,11 @@ export function gallery(
         media.map({ ...photo, lat: photo.lat, lon: photo.lon }).pipe(
           Effect.match({
             onFailure: () => {
-              map.textContent = label;
+              if (current === photo && !photo.terrainHash)
+                map.textContent = label;
             },
             onSuccess: (terrain) => {
-              map.replaceChildren(terrain);
+              if (current === photo) map.replaceChildren(terrain);
             },
           }),
         ),
@@ -139,7 +154,7 @@ export function gallery(
     detail.scrollTop = 0;
     frame.style.setProperty('--ratio', `${photo.w}/${photo.h}`);
     const hero = new Image();
-    hero.src = thumbnail.currentSrc || media.image(photo, 480);
+    hero.src = thumbnail.currentSrc || placeholder(photo.thumbhash);
     hero.alt = describe(photo);
     frame.replaceChildren(hero);
     instruments(photo);
@@ -159,7 +174,7 @@ export function gallery(
         ],
         { duration, easing: 'cubic-bezier(.22,.64,.22,1)' },
       );
-      for (const element of controls) {
+      for (const element of [engraving, related]) {
         element.animate(
           [
             { opacity: 0, transform: 'translateY(5px)' },
@@ -174,12 +189,9 @@ export function gallery(
         );
       }
     }
-    const full = new Image();
-    full.src = media.image(photo, 1920);
-    void full
-      .decode()
-      .then(() => {
-        hero.src = full.src;
+    void decoded(media.image(photo, 1920))
+      .then((src) => {
+        if (current === photo) hero.src = src;
       })
       .catch(() => {
         if (!hero.naturalWidth) hero.alt = `Unable to load ${describe(photo)}`;
@@ -196,6 +208,7 @@ export function gallery(
       detail.hidden = true;
       frame.replaceChildren();
       title.hidden = false;
+      reveal();
       canvas.inert = false;
       canvas.style.opacity = '';
       origin.style.visibility = '';
@@ -218,7 +231,7 @@ export function gallery(
     origin.style.visibility = '';
     if (target) target.style.visibility = 'hidden';
     const duration = 340;
-    const reveal = canvas.animate(
+    const backdropFlight = canvas.animate(
       { opacity: [backdrop, '1'] },
       { duration, easing: 'ease-out', fill: 'both' },
     );
@@ -236,13 +249,21 @@ export function gallery(
     returning = () => {
       flight.onfinish = null;
       flight.cancel();
-      reveal.cancel();
+      backdropFlight.cancel();
       fades.forEach((animation) => animation.cancel());
       finish();
     };
     flight.onfinish = returning;
   }
   function goBack(animate: boolean) {
+    if (about && !about.hidden) {
+      if (history.state?.fromAbout) history.back();
+      else {
+        history.replaceState(null, '', '/');
+        showAbout(false);
+      }
+      return;
+    }
     if (returning || !current) return;
     if (routes) {
       if (history.state?.fromCanvas) history.back();
@@ -281,9 +302,46 @@ export function gallery(
     },
     { signal },
   );
+  function showAbout(visible: boolean) {
+    if (!about || !archive) return;
+    surface.stop();
+    archive.inert = visible;
+    canvas.inert = visible;
+    about.hidden = !visible;
+    document.title = `${visible ? 'About' : 'All photos'} — Mislav Jovanic`;
+    if (visible) about.scrollTop = 0;
+    else reveal();
+  }
   if (routes) {
     history.scrollRestoration = 'manual';
+    link?.addEventListener(
+      'click',
+      (event) => {
+        if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey)
+          return;
+        event.preventDefault();
+        history.pushState({ fromAbout: true }, '', '/about');
+        showAbout(true);
+        about?.querySelector('a')?.focus({ preventScroll: true });
+      },
+      { signal },
+    );
+    about?.querySelector('a')?.addEventListener(
+      'click',
+      (event) => {
+        if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey)
+          return;
+        event.preventDefault();
+        goBack(false);
+      },
+      { signal },
+    );
     const route = () => {
+      if (location.pathname === '/about') {
+        showAbout(true);
+        return;
+      }
+      if (about && !about.hidden) showAbout(false);
       const id = location.pathname.match(
         /^\/(?:photo\/)?([a-f\d-]+)(?:\.jpg)?\/?$/i,
       )?.[1];

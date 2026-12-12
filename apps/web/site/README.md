@@ -24,20 +24,29 @@ public read-only data; no Cloudflare login is needed locally.
 ## Navigate All photos
 
 - Drag a print or the space between prints, swipe with one finger, or scroll
-  with two fingers on a trackpad. Arrow keys pan in 100px steps.
+  with two fingers on a trackpad. A flick keeps moving until it settles.
+  Press anywhere on the canvas to stop it, or pause before releasing for
+  precise placement. Arrow keys pan in 100px steps.
 - Pinch on the screen or trackpad, or turn a mouse wheel, to zoom at the
   fingers or pointer. `+` and `-` zoom around the viewport centre. Press `0`
   to reset. Zoom ranges from 25% to 500%.
 - Click or tap a print to open it. The back button, Escape and browser Back
   return to the same pan and zoom, even after visiting related photos.
+- The top-left navigation fades away after 2.4 seconds. Move to the corner,
+  focus the About link with Tab or Home, or tap empty space to reveal it.
+  It sits directly over the full-height canvas, with no header surface or clip.
+  `/about` pairs each camera with three photographs chosen from its public
+  EXIF records. The lens labels are recorded models or focal lengths, not
+  claims of ownership. Returning keeps the same camera.
 
 Browsers do not reliably report the device behind a wheel event. The site
 treats smooth, two-axis streams as pan and coarse vertical ticks as zoom.
 Ctrl-wheel explicitly zooms. Motion's spring smooths wheel steps and `+`/`-`
-in logarithmic scale. Each step uses the current pointer or keyboard anchor;
-changing direction cancels the previous velocity. Pinch stays one-to-one.
-Only a one-finger flick glides after release. A new contact interrupts it;
-trackpad momentum, pinching and mouse drags stay direct. Reduced motion skips
+in logarithmic scale. Each step keeps the current velocity and uses the new
+pointer or keyboard anchor, even on reversal. Mouse and touch releases use
+the recent pointer velocity; slow gestures and a 90ms hold stop in place.
+Pinch stays one-to-one and trackpad scrolling uses native momentum only.
+Reduced motion skips
 spring, glide and print transitions. Opening uses the print's measured screen
 rectangle. Back shrinks the photo to its current screen position, including
 the field projection when a related print isn't mounted.
@@ -52,6 +61,27 @@ upgrading to the sharper WebP size. The layer rasterizes at power-of-two
 intervals: CSS `zoom` changes the paint resolution and the inverse `scale`
 keeps the same world coordinates. This avoids painting a full-size layer for
 hundreds of tiny prints at 25%.
+
+## Photo and terrain previews
+
+The existing CLI writes photo ThumbHashes to the public manifest. `/api/photos`
+passes them through with the matching terrain ThumbHash for each recorded GPS
+point. The gallery decodes only the prints it needs and keeps a bounded cache.
+It swaps in real images after decode, and terrain after the entire tile crop
+renders. A failed request leaves its preview visible. Unavailable hashes get
+a neutral fallback. No GPS means no map. The six curated About photographs
+include their manifest hashes so they don't have to wait for the archive API.
+
+To refresh terrain previews after imports or changes to GPS, projection or tint,
+run from the repo root:
+
+```sh
+pnpm --filter @repo/cli exec tsx scripts/generate-terrain-hashes.ts
+```
+
+This reads the public manifest and elevation tiles, reuses identical projected
+crops, and rewrites only `apps/web/site/src/terrain-hashes.json`. Review and
+commit that file with the site. No credentials, uploads or R2 changes are needed.
 
 ## Check a change
 

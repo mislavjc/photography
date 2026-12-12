@@ -3,6 +3,7 @@ import type { Photo } from './archive';
 import { home, move, type Camera, type Point } from './camera';
 import { layout } from './collection';
 import { gestures } from './gestures';
+import { decoded } from './placeholder';
 
 type Print = {
   button: HTMLButtonElement;
@@ -70,10 +71,11 @@ export function field(
       if (!print || print.width === requested) continue;
       const { image } = print;
       print.width = requested;
-      image.src = url(photos[index]!, requested);
       active++;
-      void image
-        .decode()
+      void decoded(url(photos[index]!, requested))
+        .then((src) => {
+          if (print.width === requested) image.src = src;
+        })
         .catch(() => {
           if (print.width === requested) print.width = 0;
         })
@@ -105,7 +107,17 @@ export function field(
   }
 
   function draw(now = performance.now()) {
-    if (tick) apply(tick(now - started));
+    if (tick) {
+      const before = camera;
+      apply(tick(now - started));
+      if (
+        now > started &&
+        !targetZoom &&
+        camera.x === before.x &&
+        camera.y === before.y
+      )
+        stop();
+    }
     frame = tick ? requestAnimationFrame(draw) : 0;
     const { x, y, zoom } = camera;
     if (zoom < rasterScale * 0.65 || zoom > rasterScale * 1.6) {
@@ -178,9 +190,11 @@ export function field(
     if (!frame) frame = requestAnimationFrame(draw);
   }
   function stop() {
+    const gliding = stopGlide();
     targetZoom = undefined;
     zoomVelocity = 0;
     tick = undefined;
+    return gliding;
   }
   function animate(sample: (elapsed: number) => Camera) {
     started = performance.now();
@@ -193,46 +207,46 @@ export function field(
     const to = move(from, anchor, anchor, requested / from.zoom);
     if (reduced.matches || to.zoom === from.zoom) return schedule(to);
     targetZoom = to.zoom;
-    const distance = Math.log(to.zoom / from.zoom);
-    const velocity =
-      (factor - 1) * zoomVelocity > 0
-        ? Math.max(0, Math.min(30, zoomVelocity / distance))
-        : 0;
+    stopGlide();
+    const start = Math.log(from.zoom);
     const zoom = spring({
-      keyframes: [0, 1],
-      velocity,
+      keyframes: [start, Math.log(to.zoom)],
+      velocity: zoomVelocity,
       stiffness: 900,
       damping: 60,
-      restDelta: 0.001,
-      restSpeed: 0.04,
+      restDelta: 0.0002,
+      restSpeed: 0.008,
     });
-    let previousTime = 0;
-    let previousValue = 0;
     animate((elapsed) => {
       const time = Math.max(0, elapsed) + 8;
+      const previous = zoom.next(time - 1).value;
       const { value, done } = zoom.next(time);
       if (done) {
         stop();
         return to;
       }
-      if (time > previousTime)
-        zoomVelocity =
-          (distance * (value - previousValue) * 1000) / (time - previousTime);
-      previousTime = time;
-      previousValue = value;
-      return move(from, anchor, anchor, Math.exp(distance * value));
+      zoomVelocity = (value - previous) * 1000;
+      return move(from, anchor, anchor, Math.exp(value - start));
     });
+  }
+  function stopGlide() {
+    if (!viewport.classList.contains('coasting')) return false;
+    viewport.classList.remove('coasting');
+    return true;
   }
   function glide(velocity: Point) {
     const speed = Math.hypot(velocity.x, velocity.y);
-    if (speed < 150 || reduced.matches) return;
+    if (speed < 180 || reduced.matches) return;
     const from = camera;
+    const release = Math.min(4400, speed);
+    const seconds = Math.min(0.42, 0.11 + release / 6000);
+    viewport.classList.add('coasting');
     const coast = inertia({
       keyframes: [0],
-      velocity: Math.min(2600, speed),
-      power: 0.115,
-      timeConstant: 115,
-      restDelta: 0.8,
+      velocity: release,
+      power: seconds,
+      timeConstant: seconds * 1000,
+      restDelta: 0.5,
     });
     animate((elapsed) => {
       const { value, done } = coast.next(Math.max(0, elapsed));

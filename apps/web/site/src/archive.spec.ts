@@ -27,6 +27,20 @@ const entry = {
 const manifest = { [`${id}.jpg`]: entry };
 
 describe('archive', () => {
+  it('preserves valid photo ThumbHashes without dropping photos that lack one', () => {
+    const thumbhash = 'XSkKFQSraH9nyZaIWHSJiLaAZwtY';
+    const result = Effect.runSync(
+      decodeManifest({
+        [`${id}.jpg`]: { ...entry, thumbhash },
+        [`${next}.jpg`]: { ...entry, thumbhash: 'broken' },
+      }),
+    );
+    expect(result).toHaveLength(2);
+    expect(result.find((photo) => photo.id === id)?.thumbhash).toBe(thumbhash);
+    expect(
+      result.find((photo) => photo.id === next)?.thumbhash,
+    ).toBeUndefined();
+  });
   it('publishes only the fields in the photo contract, keeping the original offset', () => {
     const result = Effect.runSync(decodeManifest(manifest));
     expect(result).toEqual([

@@ -6,6 +6,10 @@ const PositiveInt = Schema.Int.pipe(Schema.positive());
 const PositiveNumber = Schema.Finite.pipe(Schema.positive());
 const Latitude = Schema.Number.pipe(Schema.between(-90, 90));
 const Longitude = Schema.Number.pipe(Schema.between(-180, 180));
+const ThumbHash = Schema.String.pipe(
+  Schema.pattern(/^[A-Za-z0-9+/]{18,44}={0,2}$/),
+);
+const isThumbHash = Schema.is(ThumbHash);
 const Shutter = Schema.String.pipe(
   Schema.pattern(/^(?:1\/[1-9]\d*|[1-9]\d*(?:\.\d+)?|0\.\d*[1-9]\d*)$/),
 );
@@ -32,6 +36,8 @@ export const Photo = Schema.Struct({
   lat: Schema.NullOr(Latitude),
   lon: Schema.NullOr(Longitude),
   place: Schema.NullOr(Schema.NonEmptyString),
+  thumbhash: Schema.optional(ThumbHash),
+  terrainHash: Schema.optional(ThumbHash),
 });
 export type Photo = typeof Photo.Type;
 export const Photos = Schema.Array(Photo);
@@ -83,6 +89,7 @@ function readPhoto(filename: string, entry: unknown): Photo | null {
     lat: located ? lat : null,
     lon: located ? lon : null,
     place: locality(location?.city) ?? locality(location?.place),
+    ...(isThumbHash(entry.thumbhash) ? { thumbhash: entry.thumbhash } : {}),
   };
   return isPhoto(photo) ? photo : null;
 }

@@ -1,12 +1,16 @@
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import { decodeManifest, InvalidManifest } from './archive';
+import { project } from './project';
+import hashes from './terrain-hashes.json';
+import { terrainKey } from './terrain-key';
 
 type Env = { ASSETS: { fetch(request: Request): Promise<Response> } };
 type Context = { waitUntil(promise: Promise<unknown>): void };
 
 const manifest = 'https://r2.photos.mislavjc.com/variants/r2-manifest.json';
 const terrain = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/12';
+const terrainHashes: Readonly<Record<string, string>> = hashes;
 
 class UpstreamUnavailable extends Data.TaggedError('UpstreamUnavailable')<{
   cause: unknown;
@@ -33,7 +37,13 @@ const photos = Effect.gen(function* () {
     catch: () => new InvalidManifest(),
   });
   const archive = yield* decodeManifest(input);
-  return Response.json(archive, {
+  const records = archive.map((photo) => {
+    if (photo.lat === null || photo.lon === null) return photo;
+    const { x, y } = project(photo.lat, photo.lon);
+    const terrainHash = terrainHashes[terrainKey(x, y)];
+    return terrainHash ? { ...photo, terrainHash } : photo;
+  });
+  return Response.json(records, {
     headers: { 'Cache-Control': 'public, max-age=300' },
   });
 });
@@ -90,7 +100,7 @@ export async function respond(
   const cache =
     typeof caches === 'undefined'
       ? null
-      : await caches.open('archive-v1').catch(() => null);
+      : await caches.open('archive-v2').catch(() => null);
   const hit = await cache?.match(key).catch(() => undefined);
   if (hit) return hit;
 

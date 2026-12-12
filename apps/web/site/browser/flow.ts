@@ -123,6 +123,7 @@ test('move a large field, zoom at a print and restore the exact view', async ({
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x - 60, y - 30, { steps: 4 });
+    await page.waitForTimeout(110);
     await page.mouse.up();
     await expect.poll(pose).toContain('translate3d(-60px, -30px');
     await page.mouse.wheel(60, 40);
@@ -361,5 +362,192 @@ test('the detail photo grows from and lands on its panned print', async ({
     await hero.evaluate((img) => img.getAnimations()[0]?.finish());
     await expect(page.locator('#detail')).toBeHidden();
     expect(await layer.evaluate((el) => el.style.transform)).toBe(before);
+  }
+});
+
+test('a flick coasts, grabbing stops it without a click, and a held drag stays put', async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto('/');
+  const field = page.locator('#canvas');
+  const layer = page.locator('#prints');
+  await page.locator('.print').first().waitFor();
+  const x = () => layer.evaluate((el) => new DOMMatrix(el.style.transform).e);
+  const input = await page.context().newCDPSession(page);
+  const point = (type: 'touchStart' | 'touchMove' | 'touchEnd', left: number) =>
+    input.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x: left, y: 330 }],
+    });
+  const drag = async (hold: number) => {
+    if (isMobile) await point('touchStart', 310);
+    else {
+      await page.mouse.move(310, 330);
+      await page.mouse.down();
+    }
+    for (const left of [270, 230, 190, 150]) {
+      if (isMobile) await point('touchMove', left);
+      else await page.mouse.move(left, 330);
+    }
+    if (hold) await page.waitForTimeout(hold);
+    if (isMobile) await point('touchEnd', 150);
+    else await page.mouse.up();
+  };
+  await drag(0);
+  await expect(field).toHaveClass(/coasting/);
+  await expect.poll(x).toBeLessThan(-240);
+  const [left, top] = await page.locator('.print').evaluateAll((prints) => {
+    const r = prints
+      .map((p) => p.getBoundingClientRect())
+      .find(
+        (r) =>
+          r.left > 5 &&
+          r.right < innerWidth &&
+          r.top > 75 &&
+          r.bottom < innerHeight,
+      )!;
+    return [r.x + r.width / 2, r.y + r.height / 2] as const;
+  });
+  if (isMobile) await page.touchscreen.tap(left, top);
+  else await page.mouse.click(left, top);
+  await expect(field).not.toHaveClass(/coasting/);
+  const caught = await x();
+  await page.waitForTimeout(170);
+  expect(await x()).toBe(caught);
+  await expect(page.locator('#detail')).toBeHidden();
+  await page.keyboard.press('0');
+  await expect.poll(x).toBe(0);
+  await drag(125);
+  await page.waitForTimeout(160);
+  expect(await x()).toBe(-160);
+  await expect(field).not.toHaveClass(/coasting/);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.keyboard.press('0');
+  await expect.poll(x).toBe(0);
+  await drag(0);
+  await page.waitForTimeout(160);
+  expect(await x()).toBe(-160);
+  await expect(field).not.toHaveClass(/coasting/);
+});
+
+test('the quiet navigation reveals About and returns to the same camera', async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto('/');
+  const nav = page.locator('#title');
+  const about = page.getByRole('link', { name: 'About' });
+  const layer = page.locator('#prints');
+  const pose = () => layer.evaluate((el) => el.style.transform);
+  await page.locator('.print').first().waitFor();
+  await expect(nav).toHaveCSS('opacity', '1');
+  await expect(nav).toHaveCSS('opacity', '0');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('-');
+  await expect.poll(pose).toContain('scale(0.8)');
+  await expect(nav).toHaveCSS('opacity', '0');
+  const before = await pose();
+  if (isMobile) await page.touchscreen.tap(3, 190);
+  else await page.mouse.move(28, 32);
+  await expect(nav).toHaveCSS('opacity', '1');
+  if (isMobile) await about.tap();
+  else await about.click();
+  await expect(page).toHaveURL('/about');
+  await expect(page.locator('.examples img')).toHaveCount(6);
+  await expect(
+    page.getByRole('heading', { name: 'Fujifilm X-E5' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Fujifilm X100VI' }),
+  ).toBeVisible();
+  const back = page.getByRole('link', { name: '← All photos' });
+  await back.click();
+  await expect(page).toHaveURL('/');
+  await expect(nav).toHaveCSS('opacity', '1');
+  expect(await pose()).toBe(before);
+  await page.mouse.move(300, 400);
+  await expect(nav).toHaveCSS('opacity', '0');
+  await page.keyboard.press('Home');
+  await expect(about).toBeFocused();
+  await expect(nav).toHaveCSS('opacity', '1');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL('/about');
+  await page.reload();
+  await expect(back).toBeVisible();
+  await back.click();
+  await expect(page).toHaveURL('/');
+});
+
+test('photos and terrain start with the right ThumbHash and survive failures', async ({
+  page,
+}) => {
+  const archive = [
+    {
+      ...photos[1],
+      thumbhash: 'XSkKFQSraH9nyZaIWHSJiLaAZwtY',
+      terrainHash: '7dcBLYhCYLjb2SqpVXlmd18w9RdT',
+    },
+    {
+      ...photos[2],
+      thumbhash: 'GSkKFQLGZX+Eh6hJh4V2iKpjnwn2',
+      terrainHash: '7ccBLYhTYLjb2SupRnlmd18w9RhT',
+    },
+    photos[0],
+  ];
+  await page.route('**/api/photos', (route) =>
+    route.fulfill({ json: archive }),
+  );
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  for (const path of [
+    '**/api/terrain/**',
+    'https://r2.photos.mislavjc.com/variants/**',
+  ]) {
+    await page.route(path, async (route) => {
+      await pending;
+      await route.fulfill({ status: 503 });
+    });
+  }
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  const first = page.locator('.print').first();
+  const thumbnail = first.locator('img');
+  await expect(thumbnail).toHaveAttribute('src', /^data:image\/png/);
+  const initial = await thumbnail.getAttribute('src');
+  await first.click();
+  const map = page.locator('#map');
+  const hero = page.locator('#frame img');
+  const background = () => map.evaluate((el) => el.style.backgroundImage);
+  await expect(hero).toHaveAttribute('src', initial!);
+  await expect(page.locator('#related img').first()).toHaveAttribute(
+    'src',
+    /^data:image\/png/,
+  );
+  const firstMap = await background();
+  expect(firstMap).toContain('data:image/png');
+  await page.keyboard.press('ArrowRight');
+  const secondMap = await background();
+  expect(secondMap).toContain('data:image/png');
+  expect(secondMap).not.toBe(firstMap);
+  await expect(hero).not.toHaveAttribute('src', initial!);
+  await page.keyboard.press('ArrowRight');
+  await expect(map).toBeHidden();
+  expect(await background()).toBe('');
+  await expect(hero).toHaveAttribute('src', /^data:image\/png/);
+  await page.keyboard.press('ArrowLeft');
+  release();
+  await page.waitForLoadState('networkidle');
+  expect(await background()).toBe(secondMap);
+  await expect(hero).toHaveAttribute('src', /^data:image\/png/);
+  await expect(thumbnail).toHaveAttribute('src', initial!);
+  await page.goto('/about');
+  await page.waitForLoadState('networkidle');
+  const examples = page.locator('.examples > div');
+  await expect(examples).toHaveCount(6);
+  for (const example of await examples.all()) {
+    await expect(example).toHaveCSS('background-image', /data:image\/png/);
+    await expect(example.locator('img')).toHaveCSS('opacity', '0');
   }
 });

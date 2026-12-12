@@ -4,6 +4,7 @@ export function layout(photos: readonly Photo[], width: number) {
   const phone = width <= 800;
   const side = phone ? 84 : 150;
   const pitch = phone ? 132 : 246;
+  const inset = phone ? 48 : 64;
   const columns = Math.max(
     Math.ceil(width / pitch) + 1,
     Math.ceil(Math.sqrt(photos.length * (phone ? 0.65 : 1.45))),
@@ -30,7 +31,7 @@ export function layout(photos: readonly Photo[], width: number) {
     return {
       x: Math.round(x + slack * 0.1),
       y: Math.round(
-        y + (column === 0 && row === 0 ? slack * 0.6 : slack * 0.08),
+        y + inset + (column === 0 && row === 0 ? slack * 0.6 : slack * 0.08),
       ),
       w,
       h,
@@ -42,7 +43,7 @@ export function layout(photos: readonly Photo[], width: number) {
     pitch,
     side,
     width: Math.ceil((columns + 0.34) * pitch),
-    height: rows * pitch,
+    height: rows * pitch + inset,
   };
 }
 
