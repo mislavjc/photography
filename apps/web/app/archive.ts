@@ -67,7 +67,15 @@ export async function archive(request: Request, id?: string) {
           ${!id && html`hidden`}
         >
           <div id="stage">
-            <div id="frame">
+            <div id="map" hidden></div>
+            <div id="scales"></div>
+            <nav id="related" aria-label="Related photos"></nav>
+            <button
+              id="frame"
+              type="button"
+              aria-label="Zoom in on photo"
+              aria-keyshortcuts="+ ="
+            >
               ${id &&
               html`<img
                 data-photo="${id}"
@@ -75,10 +83,7 @@ export async function archive(request: Request, id?: string) {
                 fetchpriority="high"
                 alt="Photograph by Mislav Jovanic"
               />`}
-            </div>
-            <div id="map" hidden></div>
-            <div id="scales"></div>
-            <nav id="related" aria-label="Related photos"></nav>
+            </button>
           </div>
         </section>
         <div id="status" role="status">

@@ -1,6 +1,6 @@
 import type { Point } from './camera';
 
-function gesture(pointers: Map<number, Point>) {
+export function gesture(pointers: Map<number, Point>) {
   const [a, b] = pointers.values();
   if (!a) return;
   if (!b) return { ...a, distance: 0 };

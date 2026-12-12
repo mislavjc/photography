@@ -4,6 +4,7 @@ import type { Photo } from './archive';
 import { savedCamera } from './camera';
 import { neighbours } from './collection';
 import { field } from './field';
+import { inspection } from './inspection';
 import { minimap } from './minimap';
 import { navigation } from './navigation';
 import { decoded, placeholder } from './placeholder';
@@ -177,7 +178,8 @@ export function gallery(
       return;
     void decoded(media.image(photo, 1920), 'high')
       .then((src) => {
-        if (current === photo) image.src = src;
+        if (current === photo && image.src !== media.image(photo, 2560))
+          image.src = src;
       })
       .catch(() => {
         if (!image.naturalWidth)
@@ -249,9 +251,18 @@ export function gallery(
     );
     if (button) return { photo, button };
   }
+  const zoom = inspection(
+    frame,
+    detail,
+    [back.parentElement!, ...controls],
+    () => (current && !returning ? media.image(current, 2560) : undefined),
+    () => slides.reset(),
+    reduced,
+    signal,
+  );
   const slides = swipe(
     frame,
-    () => !!current && !returning && sequence.length >= 2,
+    () => !zoom.active && !!current && !returning && sequence.length >= 2,
     (direction) => {
       const next = neighbour(direction);
       if (!next) return;
@@ -335,6 +346,7 @@ export function gallery(
     shift = 0,
   ) {
     surface.stop();
+    zoom.reset();
     returning?.();
     const previous = current;
     const switching = previous !== undefined;
@@ -374,6 +386,7 @@ export function gallery(
         hero.src = placeholder(photo.thumbhash);
     }
     hero.alt = describe(photo);
+    frame.setAttribute('aria-description', hero.alt);
     if (!mobile || !animate) slides.reset();
     if (hero !== cover) frame.replaceChildren(hero);
     const duration = mobile ? (shift ? 200 : 180) : switching ? 300 : 400;
@@ -417,6 +430,7 @@ export function gallery(
   }
   function close(animate: boolean) {
     if (!current || returning) return;
+    zoom.reset();
     surface.resume();
     if (!origin.isConnected) {
       const source = photos.find((photo) => photo.id === originId);
@@ -501,6 +515,7 @@ export function gallery(
   document.addEventListener(
     'keydown',
     (event) => {
+      if (current && !returning && zoom.key(event)) return;
       if (event.key === 'Escape') goBack(true);
       if (
         !current ||
@@ -552,6 +567,7 @@ export function gallery(
       if (current && !returning) {
         const image = frame.querySelector('img')!;
         fit(image, current);
+        zoom.resize();
         sharpen(image, current);
       }
     },

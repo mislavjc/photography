@@ -855,6 +855,136 @@ test('related photos turn only changed markings and reverse from the visible ang
   ).toBe(0);
 });
 
+test('inspect a print without navigating or moving its gallery', async ({
+  page,
+  isMobile,
+}) => {
+  const large: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/large/webp/2560/')) large.push(request.url());
+  });
+  await page.goto('/');
+  const print = page.locator('.print').first();
+  await print.waitFor();
+  await page.keyboard.press('ArrowDown');
+  const pose = () =>
+    page.locator('#prints').evaluate((el) => el.style.transform);
+  const before = await pose();
+  await print.click();
+  const url = page.url();
+  const photo = page.locator('#frame img');
+  const fit = page.getByRole('button', { name: 'Fit photo' });
+  await page.waitForFunction(
+    () => !document.querySelector('#frame img')?.getAnimations().length,
+  );
+  await expect(photo).toHaveCSS('cursor', 'zoom-in');
+  const original = (await photo.boundingBox())!;
+  const x = original.x + original.width * 0.54;
+  const y = original.y + original.height * 0.45;
+  expect(large).toHaveLength(0);
+  if (isMobile) {
+    await page.touchscreen.tap(x, y);
+    await expect(fit).toHaveCount(0);
+    await page.touchscreen.tap(x, y);
+  } else await page.mouse.click(x, y);
+  await expect(fit).toBeFocused();
+  await expect(photo).toHaveAttribute('src', /large\/webp\/2560\//);
+  expect(large).toHaveLength(1);
+  await expect(page.locator('#related')).toHaveJSProperty('inert', true);
+  await expect(page.locator('#title')).toHaveJSProperty('inert', true);
+  const settled = isMobile
+    ? (page.viewportSize()!.height * 1.15 * original.width) / original.height
+    : original.width * 2.5;
+  await expect
+    .poll(async () => (await photo.boundingBox())!.width)
+    .toBeCloseTo(settled, 1);
+  const enlarged = (await photo.boundingBox())!;
+  expect((x - enlarged.x) / enlarged.width).toBeCloseTo(0.54, 2);
+  if (isMobile) {
+    const input = await page.context().newCDPSession(page);
+    for (const dx of [0, 35, 70])
+      await input.send('Input.dispatchTouchEvent', {
+        type: dx ? 'touchMove' : 'touchStart',
+        touchPoints: [{ x: x + dx, y }],
+      });
+    await input.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+  } else {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 70, y, { steps: 6 });
+    await page.mouse.up();
+  }
+  await expect(fit).toBeVisible();
+  expect((await photo.boundingBox())!.x).toBeGreaterThan(enlarged.x + 50);
+  await expect(page).toHaveURL(url);
+  if (isMobile) await page.touchscreen.tap(x, y);
+  else await page.mouse.click(x, y);
+  await expect(fit).toHaveCount(0);
+  expect(await photo.boundingBox()).toEqual(original);
+  await expect(page.locator('#related')).toHaveJSProperty('inert', false);
+  await page.keyboard.press('Escape');
+  await expect(print).toBeFocused();
+  expect(await pose()).toBe(before);
+});
+
+test('pinch or wheel on a portrait, then pan and fit by keyboard', async ({
+  page,
+  isMobile,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.route('**/large/webp/2560/**', (route) => route.abort());
+  const route = `/photo/${photos[1]!.id}`;
+  await page.goto(route);
+  const photo = page.locator('#detail #frame img');
+  await expect(photo).toBeVisible();
+  const original = (await photo.boundingBox())!;
+  const x = original.x + original.width / 2;
+  const y = original.y + original.height / 2;
+  if (isMobile) {
+    const input = await page.context().newCDPSession(page);
+    for (const dx of [35, 55, 80, 110])
+      await input.send('Input.dispatchTouchEvent', {
+        type: dx === 35 ? 'touchStart' : 'touchMove',
+        touchPoints: [
+          { x: x - dx, y, id: 1 },
+          { x: x + dx, y, id: 2 },
+        ],
+      });
+    await input.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+    expect(await page.evaluate(() => visualViewport!.scale)).toBe(1);
+  } else {
+    await page.mouse.move(x, y);
+    await page.mouse.wheel(0, -400);
+  }
+  const fit = page.getByRole('button', { name: 'Fit photo' });
+  await expect(fit).toBeFocused();
+  const zoomed = (await photo.boundingBox())!;
+  expect(zoomed.height).toBeGreaterThan(original.height * 2);
+  await expect(photo).not.toHaveAttribute('src', /large\/webp\/2560\//);
+  await page.keyboard.press('ArrowUp');
+  expect((await photo.boundingBox())!.y).toBeGreaterThan(zoomed.y);
+  await page.keyboard.press('-');
+  const smaller = (await photo.boundingBox())!;
+  expect(smaller.width).toBeLessThan(zoomed.width);
+  await page.keyboard.press('=');
+  expect((await photo.boundingBox())!.width).toBeCloseTo(zoomed.width, 1);
+  await page.keyboard.press('0');
+  expect(await photo.boundingBox()).toEqual(original);
+  await page.keyboard.press('Enter');
+  await expect(fit).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(route);
+  expect(await photo.boundingBox()).toEqual(original);
+  await page.keyboard.press('ArrowRight');
+  await expect(page).toHaveURL(`/photo/${photos[2]!.id}`);
+});
+
 test('touch browsing keeps the same rail, frame and return path across orientations', async ({
   page,
   isMobile,
