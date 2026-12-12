@@ -103,30 +103,36 @@ a {
   padding: calc(64px + env(safe-area-inset-top)) 16px
     calc(64px + env(safe-area-inset-bottom));
 }
-.equipment {
-  width: min(520px, 100%);
+.atlas {
+  width: min(720px, 100%);
   min-width: 0;
   display: grid;
   gap: 48px;
-  line-height: 14px;
+  text-align: center;
+  line-height: 1.6;
 }
-.equipment header {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 12px;
+.atlas p {
+  margin: 0;
+  text-wrap: pretty;
 }
-.equipment header div {
-  text-align: right;
+.equipment {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(318px, 100%);
+  justify-self: center;
+  gap: 32px;
+  line-height: 1.4;
 }
 .examples {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  gap: 4px;
+  margin-bottom: 10px;
 }
-.examples > div {
+.atlas .preview {
   background-size: 100% 100%;
 }
-.examples img {
+.atlas img {
   width: 100%;
   height: auto;
   opacity: 0;
@@ -279,6 +285,12 @@ a {
   }
 }
 @media (max-width: 800px), (max-height: 570px) {
+  .atlas {
+    gap: 36px;
+  }
+  .equipment {
+    margin-top: 4px;
+  }
   #title,
   #back,
   #about-back {

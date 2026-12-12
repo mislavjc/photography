@@ -40,9 +40,9 @@ public read-only data; no Cloudflare login is needed locally.
 - The top-left navigation fades away after 2.4 seconds. Move to the corner,
   focus the About link with Tab or Home, or tap empty space to reveal it.
   It sits directly over the full-height canvas, with no header surface or clip.
-  `/about` pairs each camera with three photographs chosen from its public
-  EXIF records. The lens labels are recorded models or focal lengths, not
-  claims of ownership. Returning keeps the same camera.
+  `/about` shows regional photograph density, then pairs each camera with
+  three photographs chosen from its public EXIF records. Returning keeps
+  the same camera.
 
 Browsers do not reliably report the device behind a wheel event. The site
 treats smooth, two-axis streams as pan and coarse vertical ticks as zoom.
@@ -87,6 +87,14 @@ pnpm --filter @repo/cli exec tsx scripts/generate-terrain-hashes.ts
 This reads the public manifest and elevation tiles, reuses identical projected
 crops, and rewrites only `apps/web/site/src/terrain-hashes.json`. Review and
 commit that file with the site. No credentials, uploads or R2 changes are needed.
+
+After GPS imports, run `pnpm --filter @repo/cli exec tsx scripts/generate-atlas.ts`
+and commit `apps/web/app/atlas.webp` and `atlas.json`. The script projects the
+[public-domain Natural Earth land layer](https://www.naturalearthdata.com/about/terms-of-use/)
+and groups the same public manifest by the nearest five degrees of latitude
+and longitude. Both size and opacity of the glow increase with the logarithm
+of each cell count. The output is a static image, its ThumbHash and a total,
+not an array of coordinates. No projection library or map tiles load on About.
 
 ## Check a change
 

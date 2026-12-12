@@ -1,12 +1,13 @@
 import Link from 'next/link';
 
+import { hash, total } from './atlas.json';
+import atlas from './atlas.webp';
 import { Camera } from './camera';
-import { Example } from './example';
+import { PreviewImage } from './example';
 
 const cameras = [
   {
     body: 'Fujifilm X-E5',
-    optics: ['Voigtländer Nokton 35mm F1.2', '12mm F1.4 DC Contemporary'],
     prints: [
       {
         id: '00000000-0000-7679-a796-4060a3697b32',
@@ -27,7 +28,6 @@ const cameras = [
   },
   {
     body: 'Fujifilm X100VI',
-    optics: ['23mm'],
     prints: [
       {
         id: '00000000-0000-75f9-a128-b6d69b6efc84',
@@ -48,7 +48,7 @@ const cameras = [
   },
 ];
 
-export function Archive({ about = false }: { about?: boolean }) {
+export function Archive() {
   return (
     <main>
       <link
@@ -57,7 +57,7 @@ export function Archive({ about = false }: { about?: boolean }) {
         as="fetch"
         crossOrigin="anonymous"
       />
-      <div id="archive" inert={about}>
+      <div id="archive">
         <nav id="title" aria-label="Archive">
           <h1>All photos</h1>
           <Link href="/about" prefetch={false}>
@@ -82,31 +82,50 @@ export function Archive({ about = false }: { about?: boolean }) {
           Loading photographs…
         </div>
       </div>
-      <section id="about" aria-label="About" hidden={!about}>
-        <Link id="about-back" href="/" prefetch={false}>
-          ← All photos
-        </Link>
+      <Atlas hidden />
+      <Camera />
+    </main>
+  );
+}
+
+export function Atlas({ hidden = false }: { hidden?: boolean }) {
+  return (
+    <section id="about" aria-label="About" hidden={hidden}>
+      <Link id="about-back" href="/" prefetch={false} replace>
+        ← All photos
+      </Link>
+      <div className="atlas">
+        <p>
+          I’m Mislav Jovanic. This is my photo archive.
+          <br />
+          The warmer a place is on the map, the more photographs I took there.
+        </p>
+        <PreviewImage
+          src={atlas.src}
+          width={atlas.width}
+          height={atlas.height}
+          hash={hash}
+          alt={`World map of ${total.toLocaleString('en-US')} geotagged photographs grouped by region, concentrated in western North America, Europe and East Asia.`}
+        />
         <div className="equipment">
-          {cameras.map(({ body, optics, prints }) => (
+          {cameras.map(({ body, prints }) => (
             <section key={body}>
-              <header>
-                <h2>{body}</h2>
-                <div>
-                  {optics.map((lens) => (
-                    <div key={lens}>{lens}</div>
-                  ))}
-                </div>
-              </header>
               <div className="examples">
-                {prints.map((print) => (
-                  <Example key={print.id} {...print} />
+                {prints.map(({ id, ...print }) => (
+                  <PreviewImage
+                    key={id}
+                    src={`https://r2.photos.mislavjc.com/variants/grid/webp/160/${id}.webp`}
+                    width={168}
+                    height={112}
+                    {...print}
+                  />
                 ))}
               </div>
+              <h2>{body}</h2>
             </section>
           ))}
         </div>
-      </section>
-      <Camera />
-    </main>
+      </div>
+    </section>
   );
 }

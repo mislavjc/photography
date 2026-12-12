@@ -494,6 +494,12 @@ test('the quiet navigation reveals About and returns to the same camera', async 
   if (isMobile) await about.tap();
   else await about.click();
   await expect(page).toHaveURL('/about');
+  await expect(page.getByText(/I’m Mislav Jovanic/)).toBeVisible();
+  const atlas = page.getByRole('img', {
+    name: /World map of .* grouped by region/,
+  });
+  await expect(atlas).toBeVisible();
+  await expect(atlas).toHaveCSS('opacity', '1');
   await expect(page.locator('.examples img')).toHaveCount(6);
   await expect(
     page.getByRole('heading', { name: 'Fujifilm X-E5' }),
@@ -517,6 +523,23 @@ test('the quiet navigation reveals About and returns to the same camera', async 
   await expect(back).toBeVisible();
   await back.click();
   await expect(page).toHaveURL('/');
+});
+
+test('the standalone atlas needs no archive or tile request', async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/api/')) requests.push(path);
+  });
+  await page.goto('/about');
+  const atlas = page.locator('.atlas > .preview img');
+  await expect(atlas).toHaveCSS('opacity', '1');
+  expect(requests).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL('/');
+  await expect(page.locator('.print').first()).toBeVisible();
 });
 
 test('photos and terrain start with the right ThumbHash and survive failures', async ({
