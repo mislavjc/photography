@@ -1,0 +1,1104 @@
+import { expect, test } from '@playwright/test';
+import type { Photo } from '../src/archive';
+
+const photos: Photo[] = Array.from({ length: 48 }, (_, i) => ({
+  id: `00000000-0000-7c68-b80c-${String(i).padStart(12, '0')}`,
+  w: i % 2 ? 600 : 900,
+  h: i % 2 ? 900 : 600,
+  date: new Date(Date.UTC(2026, 1, 1, 12, i)).toISOString(),
+  place: null,
+  lat: i === 0 ? null : 37.8,
+  lon: i === 0 ? null : -122.48,
+  aperture: 8,
+  mm: 35,
+  shutter: `1/${100 + i}`,
+  iso: 500,
+}));
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/photos', (route) => route.fulfill({ json: photos }));
+  await page.route('**/api/terrain/**', (route) =>
+    route.fulfill({ status: 503 }),
+  );
+  await page.route('https://r2.photos.mislavjc.com/variants/**', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="600"><rect width="100%" height="100%" fill="tan"/></svg>',
+    }),
+  );
+});
+
+test('only the legacy host redirects to the canonical origin', async ({
+  request,
+}) => {
+  const id = photos[0]!.id;
+  for (const path of [
+    '/',
+    `/photo/${id}.jpg?x=1&x=2&empty=`,
+    `/${id}.jpg?via=one+two&ref=a%26b%2Fc`,
+    '/about/?from=share',
+    '/gallery/main.js',
+    '/api/photos',
+  ]) {
+    const response = await request.get(path, {
+      headers: { Host: 'photography.mislavjc.com' },
+      maxRedirects: 0,
+    });
+    expect(response.status()).toBe(308);
+    expect(response.headers().location).toBe(
+      `https://photos.mislavjc.com${path}`,
+    );
+  }
+
+  for (const host of [
+    'photos.mislavjc.com',
+    'photography-pr6.mislavjc.workers.dev',
+    'photography-preview.vercel.app',
+    'preview.photography.mislavjc.com',
+    'photography.mislavjc.com.example.org',
+    'photography-mislavjc-com',
+    'localhost:3186',
+  ]) {
+    const response = await request.get('/about', {
+      headers: { Host: host, 'X-Forwarded-Host': 'photography.mislavjc.com' },
+      maxRedirects: 0,
+    });
+    expect(response.status(), host).toBe(200);
+    expect(response.headers().location).toBeUndefined();
+  }
+
+  const slash = await request.get('/about/?via=a%26b', { maxRedirects: 0 });
+  expect(slash.status()).toBe(308);
+  expect(slash.headers().location).toBe('/about?via=a%26b');
+});
+
+test('pan, open, change photo and return to the same position', async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto('/');
+  const field = page.locator('#canvas');
+  await expect(page.locator('.print')).toHaveCount(photos.length);
+  const position = () =>
+    field.evaluate((node) => [node.scrollLeft, node.scrollTop]);
+  await field.evaluate((el) => el.scrollTo(50, 60));
+  const before = await position();
+  expect(before).toEqual([50, 60]);
+  const print = page.locator('.print').nth(2);
+  if (isMobile) {
+    const { x, y, width, height } = (await print.boundingBox())!;
+    await page.touchscreen.tap(x + width / 2, y + height - 8);
+  } else await print.click();
+  await expect(page).toHaveURL(`/photo/${photos[2]!.id}`);
+  await expect(page.locator('#scales')).toHaveAccessibleName(/1\/102 seconds/);
+  await expect(page.locator('#map')).toHaveText('37.8000, -122.4800');
+  const related = page.locator('#related button').first();
+  await expect(related).toBeVisible();
+  if (isMobile) await related.tap();
+  else await related.click();
+  await expect(page.locator('#scales')).not.toHaveAccessibleName(
+    /1\/102 seconds/,
+  );
+  await page.getByRole('button', { name: '← All photos' }).click();
+  await expect(page).toHaveURL('/');
+  await expect(page.locator('#detail')).toBeHidden();
+  expect(await position()).toEqual(before);
+});
+
+test('navigate visible related prints by keyboard and return focus to the original print', async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto('/');
+  const origin = page.locator('.print').first();
+  await origin.focus();
+  await page.keyboard.press('Enter');
+  const back = page.locator('#back');
+  await expect(back).toBeFocused();
+  const prints = page.locator('#related button:visible');
+  await expect(prints).toHaveCount(isMobile ? 3 : 4);
+  const next = isMobile ? 'ArrowRight' : 'ArrowDown';
+  const previous = isMobile ? 'ArrowLeft' : 'ArrowUp';
+  const detail = page.url();
+  await page.keyboard.press('Tab');
+  await expect(prints.first()).toBeFocused();
+  await page.keyboard.press(next);
+  await expect(prints.nth(1)).toBeFocused();
+  await page.keyboard.press(previous);
+  await expect(prints.first()).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(prints.last()).toBeFocused();
+  await page.keyboard.press(next);
+  await expect(prints.last()).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(prints.first()).toBeFocused();
+  await page.keyboard.press(previous);
+  await expect(prints.first()).toBeFocused();
+  await page.keyboard.press(next);
+  await expect(page).toHaveURL(detail);
+  const selected = await prints.nth(1).getAttribute('data-id');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(`/photo/${selected}`);
+  await expect(back).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(origin).toBeFocused();
+  await expect(page).toHaveURL('/');
+});
+
+test('home and direct photograph links identify the right social card', async ({
+  page,
+}) => {
+  const id = photos[1]!.id;
+  for (const route of ['/', `/photo/${id}`, `/${id}.jpg`]) {
+    await page.goto(route);
+    const home = route === '/';
+    const title = `${home ? 'All photos' : 'Photograph'} — Mislav Jovanic`;
+    const image = `https://photos.mislavjc.com/${home ? 'og-home.png' : `og/${id}`}`;
+    for (const [key, prefix] of [
+      ['property', 'og'],
+      ['name', 'twitter'],
+    ]) {
+      await expect(
+        page.locator(`meta[${key}="${prefix}:title"]`),
+      ).toHaveAttribute('content', title);
+      await expect(
+        page.locator(`meta[${key}="${prefix}:image"]`),
+      ).toHaveAttribute('content', image);
+    }
+    await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute(
+      'content',
+      'summary_large_image',
+    );
+    await expect(page).toHaveTitle(title);
+    if (!home) {
+      await expect(page.locator('#detail')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page).toHaveTitle('All photos — Mislav Jovanic');
+    }
+  }
+});
+
+test('legacy URLs, keyboard, reduced motion and missing GPS', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(`/photo/${photos[0]!.id}.jpg`);
+  await expect(page.locator('#detail')).toBeVisible();
+  await expect(page.locator('#map')).toBeHidden();
+  await page.keyboard.press('ArrowRight');
+  await expect(page).toHaveURL(`/photo/${photos[1]!.id}`);
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL('/');
+  await page.locator('.print').first().click();
+  await expect(page.locator('#detail')).toBeVisible();
+  expect(
+    await page
+      .locator('#frame img')
+      .evaluate((img) => img.getAnimations().length),
+  ).toBe(0);
+  await page.goBack();
+  await expect(page.locator('#detail')).toBeHidden();
+});
+
+test('move a large field, zoom at a print and restore the exact view', async ({
+  page,
+  isMobile,
+}) => {
+  const archive = Array.from({ length: 3262 }, (_, i) => ({
+    ...photos[i % photos.length]!,
+    id: `00000000-0000-7c68-b80c-${String(i).padStart(12, '0')}`,
+  }));
+  await page.route('**/api/photos', (route) =>
+    route.fulfill({ json: archive }),
+  );
+  await page.goto('/');
+  const layer = page.locator('#prints');
+  const pose = () => layer.evaluate((el) => el.style.transform);
+  const prints = page.locator('.print');
+  await prints.first().waitFor();
+  const home = await pose();
+  expect(await prints.count()).toBeLessThan(65);
+  const bounds = (await prints.nth(1).boundingBox())!;
+  const x = bounds.x + bounds.width / 2;
+  const y = bounds.y + bounds.height / 2;
+  const top = (await layer.boundingBox())!.y;
+  if (isMobile) {
+    const input = await page.context().newCDPSession(page);
+    const touch = (
+      type: 'touchStart' | 'touchMove' | 'touchEnd',
+      ...xs: number[]
+    ) =>
+      input.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: xs.map((left, id) => ({ x: left, y, id })),
+      });
+    await touch('touchStart', x - 20);
+    await touch('touchStart', x - 20, x + 20);
+    await touch('touchMove', x - 40, x + 40);
+    await touch('touchEnd');
+  } else {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 60, y - 30, { steps: 4 });
+    await page.waitForTimeout(110);
+    await page.mouse.up();
+    await expect.poll(pose).toContain('translate3d(-60px, -30px');
+    await page.mouse.wheel(60, 40);
+    await expect.poll(pose).toContain('translate3d(-120px, -70px');
+    await page.keyboard.press('0');
+    await expect.poll(pose).toBe(home);
+    await page.mouse.move(x, y);
+    await page.mouse.wheel(0, -100);
+    await expect
+      .poll(
+        async () => (await prints.nth(1).boundingBox())!.width / bounds.width,
+      )
+      .toBeCloseTo(Math.exp(0.2), 4);
+  }
+  await expect.poll(pose).not.toBe(home);
+  await expect(page.locator('#detail')).toBeHidden();
+  const before = await pose();
+  const print = page.locator(`[data-id="${archive[1]!.id}"]`);
+  const box = (await print.boundingBox())!;
+  expect(box.width / bounds.width).toBeCloseTo(isMobile ? 2 : Math.exp(0.2), 3);
+  expect(box.x + box.width / 2).toBeCloseTo(x, 2);
+  expect(box.y + box.height / 2 - top).toBeCloseTo(y - top, 2);
+  if (isMobile) await page.touchscreen.tap(x, y);
+  else await page.mouse.click(x, y);
+  await expect(page.locator('#detail')).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await page.goBack();
+  await expect(page.locator('#detail')).toBeHidden();
+  expect(await pose()).toBe(before);
+  await page.keyboard.press('0');
+  await expect.poll(pose).toBe(home);
+  await page.keyboard.press('=');
+  await expect.poll(pose).toContain('scale(1.25)');
+  await page.keyboard.press('-');
+  await expect.poll(pose).toBe(home);
+});
+
+test('a new contact interrupts settling, and reduced motion skips it', async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto('/');
+  await page.locator('.print').first().waitFor();
+  const layer = page.locator('#prints');
+  const samples = () =>
+    layer.evaluate((el) => {
+      const matrix = new DOMMatrix(el.style.transform);
+      return [matrix.e, matrix.f, matrix.a];
+    });
+  const input = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x?: number) =>
+    input.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: x === undefined ? [] : [{ x, y: 340 }],
+    });
+  const flick = async () => {
+    await touch('touchStart', 300);
+    await touch('touchMove', 250);
+    await touch('touchMove', 200);
+    await touch('touchEnd');
+  };
+  if (isMobile) {
+    await flick();
+    await expect.poll(async () => (await samples())[0]).toBeLessThan(-100);
+    await touch('touchStart', 185);
+  } else {
+    await page.mouse.move(620, 380);
+    await page.mouse.wheel(0, -100);
+    await page.waitForFunction(() => {
+      const matrix = new DOMMatrix(
+        document.querySelector<HTMLElement>('#prints')!.style.transform,
+      );
+      return matrix.a > 1 && matrix.a < Math.exp(0.2);
+    });
+    await page.mouse.down();
+  }
+  const interrupted = await samples();
+  await page.waitForTimeout(270);
+  expect(await samples()).toEqual(interrupted);
+  if (isMobile) {
+    await touch('touchMove', 170);
+    await touch('touchEnd');
+  } else {
+    await page.mouse.move(590, 380);
+    await page.mouse.up();
+  }
+  await expect(page.locator('#detail')).toBeHidden();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.keyboard.press('0');
+  await expect.poll(samples).toEqual([0, 0, 1]);
+  if (isMobile) {
+    await flick();
+    await expect.poll(samples).toEqual([-100, 0, 1]);
+  } else {
+    await page.mouse.wheel(0, -100);
+    await expect
+      .poll(async () => (await samples())[2])
+      .toBeCloseTo(Math.exp(0.2), 4);
+  }
+  const final = await samples();
+  await page.waitForTimeout(270);
+  expect(await samples()).toEqual(final);
+});
+
+test('zoom reversals keep the print under the cursor or fingers', async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto('/');
+  const print = page.locator('.print').nth(1);
+  const bounds = (await print.boundingBox())!;
+  const x = bounds.x + bounds.width / 2;
+  const y = bounds.y + bounds.height / 2;
+  if (isMobile) {
+    const input = await page.context().newCDPSession(page);
+    for (const [i, radius] of [16, 24, 16, 12, 16].entries()) {
+      await input.send('Input.dispatchTouchEvent', {
+        type: i === 0 ? 'touchStart' : 'touchMove',
+        touchPoints: [
+          { x: x - radius, y, id: 0 },
+          { x: x + radius, y, id: 1 },
+        ],
+      });
+      await expect
+        .poll(async () => (await print.boundingBox())!.width)
+        .toBeCloseTo((bounds.width * radius) / 16, 2);
+      const box = (await print.boundingBox())!;
+      expect(box.x + box.width / 2).toBeCloseTo(x, 2);
+      expect(box.y + box.height / 2).toBeCloseTo(y, 2);
+    }
+    await input.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+    await expect(page.locator('#detail')).toBeHidden();
+    return;
+  }
+  await page.mouse.move(x, y);
+  await page.mouse.wheel(0, -100);
+  await page.waitForFunction((width) => {
+    const w = document
+      .querySelectorAll('.print')[1]!
+      .getBoundingClientRect().width;
+    return w > width * 1.03 && w < width * 1.22;
+  }, bounds.width);
+  await page.mouse.wheel(0, 100);
+  const samples = await print.evaluate(async (button) => {
+    const frames = [];
+    for (let i = 0; i < 24; i++) {
+      await new Promise(requestAnimationFrame);
+      const r = button.getBoundingClientRect();
+      frames.push({ x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width });
+    }
+    return frames;
+  });
+  expect(samples[0]!.w).toBeGreaterThan(bounds.width);
+  for (const [i, frame] of samples.entries()) {
+    expect(frame.x).toBeCloseTo(x, 2);
+    expect(frame.y).toBeCloseTo(y, 2);
+    if (i) expect(frame.w).toBeLessThanOrEqual(samples[i - 1]!.w + 0.01);
+  }
+  expect(samples.at(-1)!.w).toBeCloseTo(bounds.width, 2);
+});
+
+test('the detail photo grows from and lands on its panned print', async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto('/');
+  const layer = page.locator('#prints');
+  const print = page.locator('.print').nth(1);
+  const hero = page.locator('#frame img');
+  await print.waitFor();
+  await page.evaluate(() => {
+    document.addEventListener('click', () => {
+      document.querySelector('#frame img')?.getAnimations()[0]?.pause();
+    });
+  });
+  const origin = (await print.boundingBox())!;
+  for (const zoom of [0.64, 1, 1.5625]) {
+    await page.keyboard.press('0');
+    await page.keyboard.press('ArrowDown');
+    if (zoom !== 1) {
+      const key = zoom > 1 ? '=' : '-';
+      await page.keyboard.press(key);
+      await page.keyboard.press(key);
+    }
+    await expect
+      .poll(() => layer.evaluate((el) => new DOMMatrix(el.style.transform).a))
+      .toBeCloseTo(zoom, 5);
+    const before = await layer.evaluate((el) => el.style.transform);
+    const visible = await page.locator('.print').evaluateAll((items) => {
+      const print = items.find((item) => {
+        const r = item.getBoundingClientRect();
+        return (
+          r.left > 0 &&
+          r.top > 70 &&
+          r.right < innerWidth &&
+          r.bottom < innerHeight
+        );
+      })!;
+      const r = print.getBoundingClientRect();
+      return [r.x, r.y, r.width, r.height] as const;
+    });
+    const [left, top, width, height] = visible;
+    expect(Math.max(width, height)).toBeCloseTo(
+      Math.max(origin.width, origin.height) * zoom,
+      2,
+    );
+    if (isMobile)
+      await page.touchscreen.tap(left + width / 2, top + height / 2);
+    else await page.mouse.click(left + width / 2, top + height / 2);
+    const sample = (progress: number) =>
+      hero.evaluate((img, fraction) => {
+        const animation = img.getAnimations()[0]!;
+        animation.pause();
+        animation.currentTime =
+          Number(animation.effect!.getTiming().duration) * fraction;
+        const r = img.getBoundingClientRect();
+        return [r.x, r.y, r.width, r.height];
+      }, progress);
+    const start = await sample(0);
+    const middle = await sample(0.5);
+    const full = await sample(1);
+    expect(middle[2]).toBeGreaterThan(width);
+    expect(middle[2]).toBeLessThan(full[2]!);
+    await page.locator('#back').click();
+    await expect(page).toHaveURL('/');
+    const returning = await sample(0);
+    const end = await sample(1);
+    for (const [i, coordinate] of visible.entries()) {
+      expect(start[i]).toBeCloseTo(coordinate, 2);
+      expect(returning[i]).toBeCloseTo(full[i]!, 2);
+      expect(end[i]).toBeCloseTo(coordinate, 2);
+    }
+    await hero.evaluate((img) => img.getAnimations()[0]?.finish());
+    await expect(page.locator('#detail')).toBeHidden();
+    expect(await layer.evaluate((el) => el.style.transform)).toBe(before);
+  }
+});
+
+test('a flick coasts, grabbing stops it without a click, and a held drag stays put', async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto('/');
+  const field = page.locator('#canvas');
+  const layer = page.locator('#prints');
+  await page.locator('.print').first().waitFor();
+  const x = () => layer.evaluate((el) => new DOMMatrix(el.style.transform).e);
+  const input = await page.context().newCDPSession(page);
+  const point = (type: 'touchStart' | 'touchMove' | 'touchEnd', left: number) =>
+    input.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x: left, y: 330 }],
+    });
+  const drag = async (hold: number) => {
+    if (isMobile) await point('touchStart', 310);
+    else {
+      await page.mouse.move(310, 330);
+      await page.mouse.down();
+    }
+    for (const left of [270, 230, 190, 150]) {
+      if (isMobile) await point('touchMove', left);
+      else await page.mouse.move(left, 330);
+    }
+    if (hold) await page.waitForTimeout(hold);
+    if (isMobile) await point('touchEnd', 150);
+    else await page.mouse.up();
+  };
+  await drag(0);
+  await expect(field).toHaveClass(/coasting/);
+  await expect.poll(x).toBeLessThan(-240);
+  const [left, top] = await page.locator('.print').evaluateAll((prints) => {
+    const r = prints
+      .map((p) => p.getBoundingClientRect())
+      .find(
+        (r) =>
+          r.left > 5 &&
+          r.right < innerWidth &&
+          r.top > 75 &&
+          r.bottom < innerHeight,
+      )!;
+    return [r.x + r.width / 2, r.y + r.height / 2] as const;
+  });
+  if (isMobile) await page.touchscreen.tap(left, top);
+  else await page.mouse.click(left, top);
+  await expect(field).not.toHaveClass(/coasting/);
+  const caught = await x();
+  await page.waitForTimeout(170);
+  expect(await x()).toBe(caught);
+  await expect(page.locator('#detail')).toBeHidden();
+  await page.keyboard.press('0');
+  await expect.poll(x).toBe(0);
+  await drag(125);
+  await page.waitForTimeout(160);
+  expect(await x()).toBe(-160);
+  await expect(field).not.toHaveClass(/coasting/);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.keyboard.press('0');
+  await expect.poll(x).toBe(0);
+  await drag(0);
+  await page.waitForTimeout(160);
+  expect(await x()).toBe(-160);
+  await expect(field).not.toHaveClass(/coasting/);
+});
+
+test('the quiet navigation reveals About and returns to the same camera', async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto('/');
+  const nav = page.locator('#title');
+  const about = page.getByRole('link', { name: 'About' });
+  const layer = page.locator('#prints');
+  const pose = () => layer.evaluate((el) => el.style.transform);
+  await page.locator('.print').first().waitFor();
+  await expect(nav).toHaveCSS('opacity', '1');
+  await expect(nav).toHaveCSS('opacity', '0');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('-');
+  await expect.poll(pose).toContain('scale(0.8)');
+  await expect(nav).toHaveCSS('opacity', '0');
+  const before = await pose();
+  if (isMobile) await page.touchscreen.tap(3, 190);
+  else await page.mouse.move(28, 32);
+  await expect(nav).toHaveCSS('opacity', '1');
+  if (isMobile) await about.tap();
+  else await about.click();
+  await expect(page).toHaveURL('/about');
+  await expect(page.getByText(/I’m Mislav Jovanic/)).toBeVisible();
+  const atlas = page.getByRole('img', {
+    name: /World map of .* grouped by region/,
+  });
+  await expect(atlas).toBeVisible();
+  await expect(atlas).toHaveCSS('opacity', '1');
+  await expect(page.locator('.examples img')).toHaveCount(6);
+  await expect(
+    page.getByRole('heading', { name: 'Fujifilm X-E5' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Fujifilm X100VI' }),
+  ).toBeVisible();
+  const back = page.getByRole('link', { name: '← All photos' });
+  await back.click();
+  await expect(page).toHaveURL('/');
+  await expect(nav).toHaveCSS('opacity', '1');
+  expect(await pose()).toBe(before);
+  await page.mouse.move(300, 400);
+  await expect(nav).toHaveCSS('opacity', '0');
+  await page.keyboard.press('Home');
+  await expect(about).toBeFocused();
+  await expect(nav).toHaveCSS('opacity', '1');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL('/about');
+  await page.reload();
+  await expect(back).toBeVisible();
+  await back.click();
+  await expect(page).toHaveURL('/');
+});
+
+test('the standalone atlas needs no archive or tile request', async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/api/')) requests.push(path);
+  });
+  await page.goto('/about');
+  const atlas = page.locator('.atlas > .preview img');
+  await expect(atlas).toHaveCSS('opacity', '1');
+  expect(requests).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL('/');
+  await expect(page.locator('.print').first()).toBeVisible();
+});
+
+test('photos and terrain start with the right ThumbHash and survive failures', async ({
+  page,
+}) => {
+  const archive = [
+    {
+      ...photos[1],
+      thumbhash: 'XSkKFQSraH9nyZaIWHSJiLaAZwtY',
+      terrainHash: '7dcBLYhCYLjb2SqpVXlmd18w9RdT',
+    },
+    {
+      ...photos[2],
+      thumbhash: 'GSkKFQLGZX+Eh6hJh4V2iKpjnwn2',
+      terrainHash: '7ccBLYhTYLjb2SupRnlmd18w9RhT',
+    },
+    photos[0],
+  ];
+  await page.route('**/api/photos', (route) =>
+    route.fulfill({ json: archive }),
+  );
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  for (const path of [
+    '**/api/terrain/**',
+    'https://r2.photos.mislavjc.com/variants/**',
+    '**/cameras/*.webp',
+  ]) {
+    await page.route(path, async (route) => {
+      await pending;
+      await route.fulfill({ status: 503 });
+    });
+  }
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  const first = page.locator('.print').first();
+  const thumbnail = first.locator('img');
+  await expect(thumbnail).toHaveAttribute('src', /^data:image\/png/);
+  const initial = await thumbnail.getAttribute('src');
+  await first.click();
+  const map = page.locator('#map');
+  const hero = page.locator('#frame img');
+  const background = () => map.evaluate((el) => el.style.backgroundImage);
+  await expect(hero).toHaveAttribute('src', initial!);
+  await expect(page.locator('#related img').first()).toHaveAttribute(
+    'src',
+    /^data:image\/png/,
+  );
+  const firstMap = await background();
+  expect(firstMap).toContain('data:image/png');
+  await page.keyboard.press('ArrowRight');
+  const secondMap = await background();
+  expect(secondMap).toContain('data:image/png');
+  expect(secondMap).not.toBe(firstMap);
+  await expect(hero).not.toHaveAttribute('src', initial!);
+  await page.keyboard.press('ArrowRight');
+  await expect(map).toBeHidden();
+  expect(await background()).toBe('');
+  await expect(hero).toHaveAttribute('src', /^data:image\/png/);
+  await page.keyboard.press('ArrowLeft');
+  release();
+  await page.waitForLoadState('networkidle');
+  expect(await background()).toBe(secondMap);
+  await expect(hero).toHaveAttribute('src', /^data:image\/png/);
+  await expect(thumbnail).toHaveAttribute('src', initial!);
+  await page.goto('/about');
+  await page.waitForLoadState('networkidle');
+  const examples = page.locator('.examples > div');
+  await expect(examples).toHaveCount(6);
+  for (const example of await examples.all()) {
+    await expect(example.locator('img')).toHaveAttribute(
+      'src',
+      /^\/cameras\/.*\.webp$/,
+    );
+    await expect(example).toHaveCSS('background-image', /data:image\/png/);
+    await expect(example.locator('img')).toHaveCSS('opacity', '0');
+  }
+});
+
+test('related photos turn only changed markings and reverse from the visible angle', async ({
+  page,
+}) => {
+  const archive = [
+    { ...photos[2]!, shutter: '1/105' },
+    { ...photos[4]!, aperture: 2.8, shutter: '1/500', mm: null },
+  ];
+  await page.route('**/api/photos', (route) =>
+    route.fulfill({ json: archive }),
+  );
+  await page.goto(`/photo/${archive[0]!.id}`);
+  const scales = page.locator('#scales');
+  await expect(scales.locator('circle')).toHaveCount(4);
+  const sample = await scales.evaluate((el) => {
+    const svg = el.querySelector('svg')!;
+    const row = svg.querySelector('[data-unit="f"]')!;
+    const index = row.querySelector('circle')!;
+    const label = row.querySelector('text[data-stop="3"]')!;
+    const tick = row.querySelector('line[data-stop="3"]')!;
+    const angle = (node: Element) =>
+      new DOMMatrix(getComputedStyle(node).transform).b;
+    const switchPhoto = (time: number) => {
+      document.querySelector<HTMLButtonElement>('#related button')!.click();
+      for (const move of svg.getAnimations({ subtree: true })) {
+        move.pause();
+        move.currentTime = time;
+      }
+    };
+    const initial = svg.getAnimations({ subtree: true }).length;
+    switchPhoto(70);
+    const mid = angle(label);
+    const line = angle(tick);
+    const steady = svg.querySelector('[data-unit="ISO"]')!;
+    const still = steady.getAnimations({ subtree: true }).length;
+    const missing = !svg.querySelector('[data-unit="mm"]');
+    const outgoing = Array.from(svg.querySelectorAll('text')).find(
+      (text) => text.textContent === '105',
+    )!;
+    outgoing.getAnimations()[0]!.finish();
+    switchPhoto(0);
+    const reversed = angle(label);
+    const fixed = index.isConnected && !el.getAnimations().length;
+    svg.getAnimations({ subtree: true }).forEach((move) => move.finish());
+    return {
+      initial,
+      mid,
+      line,
+      still,
+      missing,
+      reversed,
+      fixed,
+      end: angle(label),
+    };
+  });
+  expect(sample.initial).toBe(0);
+  expect(sample.mid).toBeGreaterThan(0);
+  expect(sample.line).toBeCloseTo(sample.mid, 5);
+  expect(sample.still).toBe(0);
+  expect(sample.missing).toBe(true);
+  expect(sample.reversed).toBeCloseTo(sample.mid, 5);
+  expect(sample.fixed).toBe(true);
+  expect(sample.end).toBeCloseTo(0, 5);
+  await expect(scales.locator('circle')).toHaveCount(4);
+  await expect(scales.getByText('105', { exact: true })).toBeVisible();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.locator('#related button').first().click();
+  await expect(scales).toHaveAccessibleName('f 2.8, 1/500 seconds, ISO 500');
+  expect(
+    await scales.evaluate((el) => el.getAnimations({ subtree: true }).length),
+  ).toBe(0);
+});
+
+test('touch browsing keeps the same rail, frame and return path across orientations', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile);
+  const archive = [photos[0]!, photos[1]!, photos[3]!, photos[5]!];
+  await page.route('**/api/photos', (route) =>
+    route.fulfill({ json: archive }),
+  );
+  await page.goto('/');
+  const source = page.locator('.print').first();
+  await source.tap();
+  const frame = page.locator('#frame');
+  const shortcuts = page.locator('#related button');
+  const pose = () =>
+    page.locator('#frame, #related button').evaluateAll((els) =>
+      els.map((el) => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return [x, y, width, height];
+      }),
+    );
+  await expect(shortcuts).toHaveCount(3);
+  await page.waitForFunction(
+    () => !document.querySelector('#related')!.getAnimations().length,
+  );
+  const before = await pose();
+  const input = await page.context().newCDPSession(page);
+  const touch = (
+    type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel',
+    x = 0,
+    y = 200,
+  ) =>
+    input.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints:
+        type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x, y }],
+    });
+  const drag = async (from: number, to: number) => {
+    await touch('touchStart', from);
+    await touch('touchMove', (from + to) / 2);
+    await touch('touchMove', to);
+  };
+  const still = () => expect(frame.locator('img')).toHaveCount(1);
+  const route = (i: number) =>
+    expect(page).toHaveURL(`/photo/${archive[i]!.id}`);
+  await drag(280, 220);
+  await expect
+    .poll(() =>
+      frame
+        .locator('img')
+        .first()
+        .evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).e),
+    )
+    .toBeCloseTo(-60);
+  await page.waitForTimeout(120);
+  await touch('touchEnd');
+  await still();
+  await route(0);
+  await drag(300, 105);
+  await touch('touchCancel');
+  await still();
+  await route(0);
+  await drag(300, 105);
+  await touch('touchEnd');
+  await route(1);
+  await drag(100, 300);
+  await touch('touchEnd');
+  await still();
+  await route(0);
+  await drag(310, 90);
+  await touch('touchEnd');
+  await still();
+  await route(1);
+  expect(await pose()).toEqual(before);
+  await expect(shortcuts.first()).toHaveAttribute('data-id', archive[0]!.id);
+  await expect(shortcuts.nth(1)).toHaveAttribute('data-id', archive[2]!.id);
+  await shortcuts.first().tap();
+  await route(0);
+  await still();
+  expect(await pose()).toEqual(before);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await drag(300, 130);
+  await touch('touchEnd');
+  await route(1);
+  await still();
+  expect(
+    await frame.evaluate((el) => el.getAnimations({ subtree: true }).length),
+  ).toBe(0);
+  await page.goBack();
+  await expect(page).toHaveURL('/');
+  await expect(source).toBeFocused();
+});
+
+test('vertical touch input over a photo still scrolls the detail', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile);
+  await page.setViewportSize({ width: 390, height: 480 });
+  const route = `/photo/${photos[1]!.id}`;
+  await page.goto(route);
+  await expect(page.locator('#frame img')).toBeVisible();
+  const input = await page.context().newCDPSession(page);
+  for (const y of [280, 250, 220, 175, 130, 90])
+    await input.send('Input.dispatchTouchEvent', {
+      type: y === 280 ? 'touchStart' : 'touchMove',
+      touchPoints: [{ x: 195, y }],
+    });
+  await input.send('Input.dispatchTouchEvent', {
+    type: 'touchEnd',
+    touchPoints: [],
+  });
+  await expect
+    .poll(() => page.locator('#detail').evaluate((el) => el.scrollTop))
+    .toBeGreaterThan(0);
+  await expect(page).toHaveURL(route);
+  await page.locator('#related button').first().tap();
+  await expect(page).not.toHaveURL(route);
+  expect(
+    await page.locator('#detail').evaluate((el) => el.scrollTop),
+  ).toBeGreaterThan(0);
+});
+
+test('terrain tracks nearby centers, dissolves distant changes and survives a reversal', async ({
+  page,
+}) => {
+  const here = { ...photos[1]!, terrainHash: '7dcBLYhCYLjb2SqpVXlmd18w9RdT' };
+  const near = {
+    ...here,
+    id: photos[3]!.id,
+    lon: here.lon! + 0.02,
+    terrainHash: '7ccBLYhTYLjb2SupRnlmd18w9RhT',
+  };
+  const far = { ...near, id: photos[5]!.id, lon: 30 };
+  const same = { ...here, id: photos[7]!.id };
+  await page.route('**/api/photos', (route) =>
+    route.fulfill({ json: [here, near, far, same] }),
+  );
+  await page.goto(`/photo/${here.id}`);
+  const map = page.locator('#map');
+  await expect(map).toBeVisible();
+  const result = await map.evaluate(
+    (el, ids) => {
+      const pick = (id: string) =>
+        document
+          .querySelector<HTMLButtonElement>(`#related [data-id="${id}"]`)!
+          .click();
+      const original = el.firstElementChild!;
+      const hash = el.style.backgroundImage;
+      const freeze = (ms: number) => {
+        for (const motion of el.getAnimations({ subtree: true })) {
+          motion.pause();
+          motion.currentTime = ms;
+        }
+      };
+      const x = (node: Element) =>
+        new DOMMatrix(getComputedStyle(node).transform).e;
+      const dot = () => getComputedStyle(el, '::after').left;
+      const before = dot();
+      pick(ids.same);
+      const steady =
+        el.firstElementChild === original &&
+        !el.getAnimations({ subtree: true }).length;
+      pick(ids.near);
+      freeze(60);
+      const left = x(original);
+      const right = x(el.firstElementChild!);
+      const moved = hash !== el.style.backgroundImage;
+      pick(ids.here);
+      freeze(0);
+      const reversal = x(original);
+      const restored = hash === el.style.backgroundImage;
+      el.getAnimations({ subtree: true }).forEach((m) => m.finish());
+      const local = el.firstElementChild!;
+      pick(ids.far);
+      freeze(80);
+      const opacity = Number(getComputedStyle(local).opacity);
+      const farTravel = x(local);
+      const anchored = before === dot();
+      el.getAnimations({ subtree: true }).forEach((m) => m.finish());
+      return {
+        steady,
+        left,
+        right,
+        moved,
+        reversal,
+        restored,
+        opacity,
+        farTravel,
+        anchored,
+      };
+    },
+    { here: here.id, near: near.id, far: far.id, same: same.id },
+  );
+  expect(result.steady).toBe(true);
+  expect(result.left).toBeLessThan(0);
+  expect(result.right).toBeGreaterThan(0);
+  expect(result.moved).toBe(true);
+  expect(result.reversal).toBeCloseTo(result.left, 3);
+  expect(result.restored).toBe(true);
+  expect(result.opacity).toBeGreaterThan(0);
+  expect(result.opacity).toBeLessThan(1);
+  expect(result.farTravel).toBe(0);
+  expect(result.anchored).toBe(true);
+  await expect(map.locator('> div')).toHaveCount(1);
+  await expect(map).toHaveAttribute('title', /30\.0000/);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.locator('#related button').first().click();
+  expect(
+    await map.evaluate((el) => el.getAnimations({ subtree: true }).length),
+  ).toBe(0);
+});
+
+test('All photos stays put as the arrow gives way to About during the return', async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto('/');
+  const print = page.locator('.print').first();
+  const nav = page.getByRole('navigation', { name: 'Archive' });
+  const heading = nav.locator('h1');
+  const back = nav.locator('#back');
+  const about = nav.locator('a');
+  await print.waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  const anchor = await heading.boundingBox();
+  if (isMobile) await print.tap();
+  else await print.click();
+  await expect(back).toBeFocused();
+  await expect(about).toHaveJSProperty('inert', true);
+  await expect(about).toHaveCSS('opacity', '0');
+  expect(await heading.boundingBox()).toEqual(anchor);
+  await page.evaluate(() => {
+    document.addEventListener(
+      'click',
+      () => document.getAnimations().forEach((move) => move.pause()),
+      { once: true },
+    );
+  });
+  if (isMobile) await back.tap();
+  else await back.click();
+  await expect(page).toHaveURL('/');
+  await expect(about).toHaveJSProperty('inert', true);
+  const mid = await nav.evaluate((el) => {
+    document.getAnimations().forEach((move) => (move.currentTime = 80));
+    return {
+      arrow: Number(getComputedStyle(el.querySelector('button')!).opacity),
+      about: Number(getComputedStyle(el.querySelector('a')!).opacity),
+    };
+  });
+  expect(mid.arrow).toBeGreaterThan(0);
+  expect(mid.arrow).toBeLessThan(1);
+  expect(mid.about).toBeGreaterThan(0);
+  expect(mid.about).toBeLessThan(0.72);
+  await expect(nav).toHaveCSS('opacity', '1');
+  await expect(nav).toHaveCSS('mix-blend-mode', 'difference');
+  expect(await heading.boundingBox()).toEqual(anchor);
+  await page.evaluate(() =>
+    document.getAnimations().forEach((a) => a.finish()),
+  );
+  await expect(print).toBeFocused();
+  await expect(back).toHaveJSProperty('inert', true);
+  await expect(about).toHaveJSProperty('inert', false);
+  await expect(about).toHaveCSS('opacity', '0.72');
+  expect(await heading.boundingBox()).toEqual(anchor);
+  await expect(nav).toHaveCSS('opacity', '0');
+  expect(
+    await about.evaluate((el) => {
+      const { x, y } = el.getBoundingClientRect();
+      return document.elementFromPoint(x + 5, y + 20)?.closest('#title');
+    }),
+  ).toBeNull();
+});
+
+test('browser Forward can interrupt Back without leaving stale navigation', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const print = page.locator('.print').first();
+  const nav = page.locator('#title');
+  const about = nav.locator('a');
+  await print.click();
+  await expect(about).toHaveCSS('opacity', '0');
+  await page.evaluate(() => {
+    window.addEventListener(
+      'popstate',
+      () => {
+        for (const move of document.getAnimations()) {
+          move.pause();
+          move.currentTime = 100;
+        }
+      },
+      { once: true },
+    );
+  });
+  await page.goBack();
+  const opacity = await about.evaluate((el) =>
+    Number(getComputedStyle(el).opacity),
+  );
+  expect(opacity).toBeGreaterThan(0);
+  expect(opacity).toBeLessThan(0.72);
+  await page.goForward();
+  await expect(nav.getByRole('button', { name: '← All photos' })).toBeFocused();
+  await expect(about).toHaveCSS('opacity', '0');
+  await page.goBack();
+  await expect(print).toBeFocused();
+  await expect(nav.getByRole('link', { name: 'About' })).toHaveCSS(
+    'opacity',
+    '0.72',
+  );
+});
+
+test('reduced motion switches the navigation immediately and keeps keyboard order', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const print = page.locator('.print').first();
+  const nav = page.locator('#title');
+  const animations = () =>
+    nav.evaluate((el) => el.getAnimations({ subtree: true }).length);
+  await print.focus();
+  await page.keyboard.press('Enter');
+  await expect(nav.locator('#back')).toBeFocused();
+  expect(await animations()).toBe(0);
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#related button').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(print).toBeFocused();
+  expect(await animations()).toBe(0);
+  await page.keyboard.press('Home');
+  await expect(nav.getByRole('link', { name: 'About' })).toBeFocused();
+});

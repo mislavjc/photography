@@ -4,14 +4,14 @@
   "private": true,
   "packageManager": "pnpm@10.30.3",
   "scripts": {
-    "dev": "portless photography pnpm --filter web dev",
+    "dev": "pnpm --filter web dev",
     "build": "turbo build",
     "start": "turbo start",
     "lint": "turbo lint",
     "lint-staged": "lint-staged",
     "typecheck": "turbo typecheck",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage",
+    "test": "vitest run && pnpm --filter web test",
+    "test:coverage": "vitest run --coverage && pnpm --filter web test",
     "knip": "knip",
     "prepare": "husky",
     "infra:deploy": "bun alchemy.run.ts",
@@ -32,7 +32,9 @@
   },
   "lint-staged": {
     "*.{md,json,yml,yaml}": "prettier --write",
-    "apps/web/**/*.{js,jsx,ts,tsx}": "pnpm --filter web exec eslint --fix",
+    "apps/web/!(site)/**/*.{js,jsx,ts,tsx}": "pnpm --filter web exec eslint --fix",
+    "apps/web/*.{js,jsx,ts,tsx}": "pnpm --filter web exec eslint --fix",
+    "apps/web/site/**/*.{ts,css,html}": "pnpm --filter web format",
     "apps/{cli,search-worker}/**/*.ts": "prettier --write"
   },
   "pnpm": {
