@@ -11,7 +11,7 @@
     "lint": "eslint . --ignore-pattern site/ --ignore-pattern .open-next/ --ignore-pattern .wrangler/ && cd site && vp lint",
     "format": "cd site && vp fmt",
     "check": "cd site && vp check",
-    "typecheck": "tsc --noEmit && cd site && tsc -b",
+    "typecheck": "next typegen && tsc --noEmit && cd site && tsc -b",
     "test": "cd site && vp test run",
     "infra:check": "pnpm run build:worker && wrangler deploy --dry-run",
     "infra:deploy": "pnpm run build:worker && bun alchemy.run.ts",
