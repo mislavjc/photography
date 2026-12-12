@@ -178,27 +178,46 @@ search Worker. The repo root's infrastructure commands manage those separately.
 
 ## Before cutover
 
-Treat a merge to `main` as a possible production deployment. Vercel deployed
-the last merge, and both public hostnames were DNS-only CNAMEs to Vercel at
-review time. Next's production metadata targets `photos.mislavjc.com` even
-when checking a preview. Verify deployment settings and record the active
-Vercel deployment, DNS and Worker version before changing anything.
+Treat a merge to `main` as a production deployment. Vercel deployed the last
+merge. Both public names were DNS-only CNAMEs to Vercel at review time.
+Verify the production branch, domain auto-assignment and current deployment
+in Vercel. Keep that deployment and its aliases available for rollback.
+Record the DNS targets, proxy flags, TTLs and active Worker version privately.
+
+`middleware.ts` redirects only `photography.mislavjc.com` to the fixed HTTPS
+origin `https://photos.mislavjc.com` with a 308. It forwards the path and
+query before normalizing trailing slashes. A `next.config` wildcard alone
+can emit a literal `/:path*` at the root and split encoded query values on
+OpenNext. This adapter version supports Edge middleware, not Next 16's Node
+proxy. Check root, `/photo/<uuid>.jpg`, `/<uuid>.jpg`, a static file and
+`?x=1&x=2&ref=a%26b` without following redirects. The primary and preview
+hosts must serve pages without a domain redirect.
 
 For a Cloudflare cutover, get explicit approval before each production step:
 
-1. Keep the current Vercel deployment available for rollback. Confirm the
-   legacy host will still redirect paths and queries to the primary host.
-   The old app handled that redirect; this Worker does not.
+1. Leave the legacy hostname on Vercel. Cloudflare serves matching static
+   files before invoking this Worker. To move the legacy host later, first
+   configure an exact-host 308 Single Redirect with the original path and
+   query, ahead of static assets, and proxy that name. Do not wildcard either
+   hostname: `r2.photos.mislavjc.com` and `r2.photography.mislavjc.com` are
+   independent R2 endpoints.
 2. Deploy the reviewed head to the separate production Worker, not the
    preview name. Check the API, representative photos, terrain, About, both
    social cards and cold-render CPU on `workers.dev` before moving traffic.
-3. A Worker route requires a proxied DNS record. A Worker Custom Domain cannot
-   coexist with the existing same-name CNAME. Choose one routing method and
-   verify TLS and public paths before merging. Don't route the nested R2 host.
-4. For rollback, send the public hostname back to its saved Vercel target
-   and restore the prior deployment if `main` has advanced. For later Worker
-   releases, roll back the Worker version and static assets together.
-   Verify primary and legacy links again after caches and DNS settle.
+3. A Worker route needs a proxied DNS record. Verify edge TLS and the origin
+   certificate first. Bind only `photos.mislavjc.com/*` to that Worker and
+   proxy only the primary name. A Worker Custom Domain is an alternative,
+   not an extra step: it cannot coexist with the same-name CNAME. Recheck
+   TLS, both hosts, static assets, deep links and both R2 manifests. Wait
+   through the old DNS TTL before considering a separate merge.
+4. To roll back, verify the saved Vercel deployment first. If `main` moved
+   the aliases, use Vercel Instant Rollback and verify the origin before
+   removing the exact Worker route and restoring the DNS target, proxy flag
+   and TTL. For later Worker upgrades, revert the version and assets together.
+   Recheck both sites and R2 during propagation and after caches settle.
+   Browsers may retain permanent redirects even after rollback.
+
+## Route coverage
 
 - `/` shows the full archive. `/photo/<uuid>`, `/photo/<uuid>.jpg`, the old
   `/<uuid>.jpg` form and `/random` resolve to a detail view. Related frames
@@ -215,8 +234,8 @@ For a Cloudflare cutover, get explicit approval before each production step:
   The four dusk prints are a static 1200×630 PNG. `/og/<uuid>` looks up an
   archive entry and renders its uncropped JPEG and available settings with
   Next's `ImageResponse`. The Worker caches the result for 24 hours.
-- `/map`, `/timeline`, semantic search, theme controls, analytics and
-  legacy-domain redirects are not carried over. Unknown
+- `/map`, `/timeline`, semantic search, theme controls and analytics
+  are not carried over. Unknown
   navigation paths return to the canvas. Review these gaps before cutover.
 - The old CLI's authenticated `POST /api/revalidate` has no equivalent yet.
   The new manifest cache refreshes on a five-minute TTL instead. Keep the CLI,

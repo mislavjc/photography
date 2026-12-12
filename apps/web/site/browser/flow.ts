@@ -28,6 +28,50 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
+test('only the legacy host redirects to the canonical origin', async ({
+  request,
+}) => {
+  const id = photos[0]!.id;
+  for (const path of [
+    '/',
+    `/photo/${id}.jpg?x=1&x=2&empty=`,
+    `/${id}.jpg?via=one+two&ref=a%26b%2Fc`,
+    '/about/?from=share',
+    '/gallery/main.js',
+    '/api/photos',
+  ]) {
+    const response = await request.get(path, {
+      headers: { Host: 'photography.mislavjc.com' },
+      maxRedirects: 0,
+    });
+    expect(response.status()).toBe(308);
+    expect(response.headers().location).toBe(
+      `https://photos.mislavjc.com${path}`,
+    );
+  }
+
+  for (const host of [
+    'photos.mislavjc.com',
+    'photography-pr6.mislavjc.workers.dev',
+    'photography-preview.vercel.app',
+    'preview.photography.mislavjc.com',
+    'photography.mislavjc.com.example.org',
+    'photography-mislavjc-com',
+    'localhost:3186',
+  ]) {
+    const response = await request.get('/about', {
+      headers: { Host: host, 'X-Forwarded-Host': 'photography.mislavjc.com' },
+      maxRedirects: 0,
+    });
+    expect(response.status(), host).toBe(200);
+    expect(response.headers().location).toBeUndefined();
+  }
+
+  const slash = await request.get('/about/?via=a%26b', { maxRedirects: 0 });
+  expect(slash.status()).toBe(308);
+  expect(slash.headers().location).toBe('/about?via=a%26b');
+});
+
 test('pan, open, change photo and return to the same position', async ({
   page,
   isMobile,
