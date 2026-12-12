@@ -20,8 +20,9 @@ export function move(
   from: Point,
   to: Point,
   factor = 1,
+  maxZoom = 5,
 ): Camera {
-  const zoom = Math.max(0.25, Math.min(5, camera.zoom * factor));
+  const zoom = Math.max(0.25, Math.min(maxZoom, camera.zoom * factor));
   return {
     x: to.x - ((from.x - camera.x) * zoom) / camera.zoom,
     y: to.y - ((from.y - camera.y) * zoom) / camera.zoom,

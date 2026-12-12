@@ -892,14 +892,18 @@ test('inspect a print without navigating or moving its gallery', async ({
   expect(large).toHaveLength(1);
   await expect(page.locator('#related')).toHaveJSProperty('inert', true);
   await expect(page.locator('#title')).toHaveJSProperty('inert', true);
-  const settled = isMobile
-    ? (page.viewportSize()!.height * 1.15 * original.width) / original.height
-    : original.width * 2.5;
+  const viewport = page.viewportSize()!;
+  const settled = Math.max(
+    original.width * 5,
+    viewport.width * 1.75,
+    (viewport.height * 1.75 * original.width) / original.height,
+  );
   await expect
     .poll(async () => (await photo.boundingBox())!.width)
     .toBeCloseTo(settled, 1);
   const enlarged = (await photo.boundingBox())!;
   expect((x - enlarged.x) / enlarged.width).toBeCloseTo(0.54, 2);
+  expect((y - enlarged.y) / enlarged.height).toBeCloseTo(0.45, 2);
   if (isMobile) {
     const input = await page.context().newCDPSession(page);
     for (const dx of [0, 35, 70])
@@ -974,6 +978,19 @@ test('pinch or wheel on a portrait, then pan and fit by keyboard', async ({
   expect(smaller.width).toBeLessThan(zoomed.width);
   await page.keyboard.press('=');
   expect((await photo.boundingBox())!.width).toBeCloseTo(zoomed.width, 1);
+  for (let i = 0; i < 7; i++) await page.keyboard.press('+');
+  const max = (await photo.boundingBox())!;
+  expect(max.width).toBeCloseTo(original.width * 16, 1);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + max.width, y + max.height);
+  await expect.poll(async () => (await photo.boundingBox())!.x).toBeCloseTo(0);
+  expect((await photo.boundingBox())!.y).toBeCloseTo(0);
+  await page.mouse.move(x, y);
+  await page.mouse.up();
+  const edge = (await photo.boundingBox())!;
+  expect(edge.x + edge.width).toBeCloseTo(page.viewportSize()!.width, 1);
+  expect(edge.y + edge.height).toBeCloseTo(page.viewportSize()!.height, 1);
   await page.keyboard.press('0');
   expect(await photo.boundingBox()).toEqual(original);
   await page.keyboard.press('Enter');

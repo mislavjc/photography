@@ -119,6 +119,13 @@ export function inspection(
     change({ ...view, zoom: 1 });
   }
 
+  function magnify(from: Point, factor: number, smooth = true, to = from) {
+    change(
+      move(smooth && target ? target : view, from, to, factor, 16),
+      smooth,
+    );
+  }
+
   function toggle(point?: Point) {
     if (photo) return fit();
     if (!begin()) return;
@@ -126,12 +133,8 @@ export function inspection(
       x: bounds.x + bounds.width / 2,
       y: bounds.y + bounds.height / 2,
     };
-    const zoom = Math.max(
-      2.5,
-      (1.15 * width) / bounds.width,
-      (1.15 * height) / bounds.height,
-    );
-    change(move(view, anchor, anchor, zoom));
+    const cover = Math.max(width / bounds.width, height / bounds.height);
+    magnify(anchor, Math.max(5, cover * 1.75));
   }
 
   const point = (event: MouseEvent) => ({ x: event.clientX, y: event.clientY });
@@ -180,14 +183,11 @@ export function inspection(
       }
       if (photo) {
         frame.classList.add('dragging');
-        change(
-          move(
-            view,
-            previous,
-            next,
-            previous.distance ? next.distance / previous.distance : 1,
-          ),
+        magnify(
+          previous,
+          previous.distance ? next.distance / previous.distance : 1,
           false,
+          next,
         );
       }
       previous = next;
@@ -251,7 +251,7 @@ export function inspection(
         -event.deltaY * unit * (event.ctrlKey ? 0.01 : 0.0025),
       );
       const smooth = !event.ctrlKey && Math.abs(event.deltaY * unit) >= 48;
-      change(move(target ?? view, anchor, anchor, factor), smooth);
+      magnify(anchor, factor, smooth);
     },
     { passive: false, signal },
   );
@@ -271,7 +271,7 @@ export function inspection(
         if (name === 'gesturestart') scale = pinch.scale;
         else if ((photo || pinch.scale > scale) && begin()) {
           const anchor = point(pinch);
-          change(move(view, anchor, anchor, pinch.scale / scale), false);
+          magnify(anchor, pinch.scale / scale, false);
           scale = pinch.scale;
         }
       },
@@ -287,7 +287,7 @@ export function inspection(
     if (plus || key === '-') {
       if (!begin()) return false;
       const center = { x: detail.clientWidth / 2, y: detail.clientHeight / 2 };
-      change(move(target ?? view, center, center, plus ? 1.5 : 1 / 1.5));
+      magnify(center, plus ? 1.5 : 1 / 1.5);
     } else if (key === 'Escape' || key === '0') fit();
     else if (key.startsWith('Arrow')) {
       const dx = key === 'ArrowLeft' ? 80 : key === 'ArrowRight' ? -80 : 0;

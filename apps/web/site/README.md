@@ -49,12 +49,14 @@ Building the site needs neither a private package nor a license key.
 - Click or tap a print to open it. The back button, Escape and browser Back
   return to the same pan and zoom, even after visiting related photos.
 - Click a point in the main photograph or double-tap it on a phone to
-  inspect it. Pinch or use the wheel to zoom at the pointer, then drag to
-  look around. A click or tap, `0` or Escape fits the same photo again.
+  inspect it at 5× fit, or 1.75× viewport cover if larger. Pinch or use the
+  wheel to zoom at the pointer up to 16× fit, then drag to look around.
+  A click or tap, `0` or Escape fits the same photo again.
   `+` and `-` adjust magnification; arrow keys pan while enlarged. At fit,
   the usual arrow navigation, horizontal swipes and page scrolling resume.
-  Only inspection requests the 2560px WebP. The existing image stays on
-  screen while it decodes or if the request fails.
+  Only inspection requests the 2560px-wide WebP. The existing image stays
+  on screen while it decodes or if the request fails. This is a compressed
+  rendition, not the original. Zooming beyond its pixels adds no detail.
 - In detail, Left and Right step through the archive. Tab to Related photos
   and use Up/Down in the column or Left/Right in the compact row to move
   focus without opening a photo. Home/End reach the first/last visible
