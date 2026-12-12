@@ -74,6 +74,7 @@ test('only the legacy host redirects to the canonical origin', async ({
 
 test('reload preserves this entry’s camera, photo and About without web storage', async ({
   page,
+  isMobile,
 }) => {
   await page.addInitScript(() => {
     for (const key of ['sessionStorage', 'localStorage']) {
@@ -113,13 +114,16 @@ test('reload preserves this entry’s camera, photo and About without web storag
   );
   const arrow = (el: Element) => {
     const style = getComputedStyle(el, '::before');
-    return [style.width, style.height, style.maskImage, el.clientHeight];
+    const { x, y, height } = el.getBoundingClientRect();
+    return [style.width, style.height, style.maskImage, x, y, height];
   };
   const icon = await back.evaluate(arrow);
   expect(icon).toEqual([
-    '16px',
-    '16px',
+    '12px',
+    '12px',
     expect.stringContaining('data:image/png'),
+    isMobile ? 16 : 32,
+    isMobile ? 0 : 12,
     44,
   ]);
   await page.keyboard.press('Enter');
@@ -1072,17 +1076,24 @@ test('All photos stays put as the arrow gives way to About during the return', a
   const print = page.locator('.print').first();
   const nav = page.getByRole('navigation', { name: 'Archive' });
   const heading = nav.locator('h1');
+  const label = heading.locator('span');
   const back = nav.locator('#back');
   const about = nav.locator('a');
   await print.waitFor();
   await page.evaluate(() => document.fonts.ready);
   const anchor = await heading.boundingBox();
+  const rest = await label.boundingBox();
+  expect(rest!.x).toBe(isMobile ? 16 : 32);
   if (isMobile) await print.tap();
   else await print.click();
   await expect(back).toBeFocused();
   await expect(about).toHaveJSProperty('inert', true);
   await expect(about).toHaveCSS('opacity', '0');
   expect(await heading.boundingBox()).toEqual(anchor);
+  await expect
+    .poll(async () => (await label.boundingBox())!.x)
+    .toBe(rest!.x + 16);
+  expect((await back.boundingBox())!.width).toBe(rest!.width + 16);
   await page.evaluate(() => {
     document.addEventListener(
       'click',
@@ -1105,6 +1116,9 @@ test('All photos stays put as the arrow gives way to About during the return', a
   expect(mid.arrow).toBeLessThan(1);
   expect(mid.about).toBeGreaterThan(0);
   expect(mid.about).toBeLessThan(0.72);
+  const during = await label.boundingBox();
+  expect(during!.x).toBeGreaterThan(rest!.x);
+  expect(during!.x).toBeLessThan(rest!.x + 16);
   await expect(nav).toHaveCSS('opacity', '1');
   await expect(nav).toHaveCSS('mix-blend-mode', 'difference');
   expect(await heading.boundingBox()).toEqual(anchor);
@@ -1116,6 +1130,7 @@ test('All photos stays put as the arrow gives way to About during the return', a
   await expect(about).toHaveJSProperty('inert', false);
   await expect(about).toHaveCSS('opacity', '0.72');
   expect(await heading.boundingBox()).toEqual(anchor);
+  expect(await label.boundingBox()).toEqual(rest);
   await expect(nav).toHaveCSS('opacity', '0');
   expect(
     await about.evaluate((el) => {

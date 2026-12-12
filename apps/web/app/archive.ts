@@ -55,7 +55,7 @@ export async function archive(request: Request, id?: string) {
             aria-label="← All photos"
             inert
           ></button>
-          <h1>All photos</h1>
+          <h1><span>All photos</span></h1>
           <a href="/about">About</a>
         </nav>
         <section id="canvas" aria-label="All photos" tabindex="0">

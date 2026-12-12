@@ -28,7 +28,7 @@ public read-only data; no Cloudflare login is needed locally.
 
 ## Navigate All photos
 
-The back controls share a 16px mask rendered at 4× from Central Icons
+The back controls share a 12px mask rendered at 4× from Central Icons
 `IconArrowLeft`, square outlined, radius 0, stroke 1.5 (1.2.38). Only this
 render is embedded in the app under the [Central license](https://iconists.co/license).
 Building the site needs neither a private package nor a license key.
@@ -69,8 +69,8 @@ Building the site needs neither a private package nor a license key.
 - The top-left navigation fades away after 2.4 seconds. Move to the corner,
   focus the About link with Tab or Home, or tap empty space to reveal it.
   It sits directly over the full-height canvas, with no header surface or clip.
-  The same heading stays in place while the arrow fades out and About
-  returns. Auto-hide starts once the returning print lands.
+  The heading stays anchored while its label eases back into the space
+  left by the fading arrow. Auto-hide starts once the returning print lands.
   `/about` shows an Equal Earth map of the whole archive, then pairs each camera with
   three photographs chosen from its public EXIF records. Returning keeps
   the same camera. A direct visit to `/about` needs neither the field nor

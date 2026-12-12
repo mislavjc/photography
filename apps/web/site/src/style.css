@@ -55,13 +55,18 @@ a {
   text-decoration: none;
   touch-action: manipulation;
 }
-#title {
-  position: fixed;
+#title,
+#about-back {
+  --arrow: 12px;
+  --arrow-gap: 4px;
+  --back-offset: calc(var(--arrow) + var(--arrow-gap));
   top: calc(12px + env(safe-area-inset-top));
   left: calc(32px + env(safe-area-inset-left));
-  margin: 0;
-  font: inherit;
   line-height: 44px;
+}
+#title {
+  position: fixed;
+  margin: 0;
   z-index: 2;
   display: grid;
   grid-auto-flow: column;
@@ -85,25 +90,30 @@ a {
 #back::before,
 #about-back::before {
   content: '';
-  width: 16px;
-  height: 16px;
+  width: var(--arrow);
+  height: var(--arrow);
   background: currentColor;
-  mask: url('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABABAMAAABYR2ztAAAALVBMVEVMaXEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAR6B4TAAAADnRSTlMA+/xUVVtcVwM7BKaqqWyOJNAAAAAJcEhZcwAAHYcAAB2HAY/l8WUAAABnSURBVHjaY2AYBYMTzCAgzy7dgF+B47tT+A2QeyeJV0Hhu4cF+ORZ5N6pEnDBo4BRAwbagMJ32AFSOsCvgJmQAoJWgIxQw59aDd89SsCrYNQIOhtBKPsTLkCArrhFYSFGsBgcBQMKAJ/9kkEuXnCxAAAAAElFTkSuQmCC')
+  mask: url('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwBAMAAAClLOS0AAAAKlBMVEVMaXEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABqfk8+AAAADXRSTlMAgDDs7zUy7fIE9tyZnT4ktAAAAAlwSFlzAAAWJQAAFiUBSVIk8AAAAFBJREFUeNpjYBgxgC0Bh0R6GQ4NtbcnYNdwF7sOJtsrAVgllO+6DnkNGXfXCKICWCjdRQcwk3BI4DQKt+U4nTsUteBKPrgTHM4kijtRD1MAAFewRdnvkXrhAAAAAElFTkSuQmCC')
     center / contain no-repeat;
 }
 #back {
-  margin-left: -16px;
+  width: calc(100% + var(--back-offset));
   pointer-events: auto;
 }
-#back::before {
-  transition: transform 220ms cubic-bezier(0.22, 0.64, 0.22, 1);
+#title h1 span {
+  display: block;
+  transition: transform 220ms cubic-bezier(0.28, 0.12, 0.18, 1) 70ms;
+}
+#back:not([inert]) + h1 span {
+  transform: translateX(var(--back-offset));
+  transition-delay: 0s;
+}
+#back:not([inert]) {
+  transition-delay: 70ms;
 }
 #back[inert] {
   opacity: 0;
   pointer-events: none;
-}
-#back[inert]::before {
-  transform: translateX(-2px);
 }
 #title h1,
 .equipment h2 {
@@ -150,10 +160,7 @@ a {
 }
 #about-back {
   position: absolute;
-  top: calc(14px + env(safe-area-inset-top));
-  left: calc(32px + env(safe-area-inset-left));
-  gap: 2px;
-  line-height: 44px;
+  gap: var(--arrow-gap);
 }
 .atlas {
   width: min(1344px, 93.3333%);
@@ -239,10 +246,6 @@ a {
   #about {
     padding-top: calc(78px + env(safe-area-inset-top));
     padding-bottom: calc(51px + env(safe-area-inset-bottom));
-  }
-  #about-back {
-    top: calc(10px + env(safe-area-inset-top));
-    left: calc(20px + env(safe-area-inset-left));
   }
   .atlas {
     width: 100%;
@@ -490,7 +493,8 @@ a {
   }
 }
 @media (max-width: 800px), (max-height: 570px) {
-  #title {
+  #title,
+  #about-back {
     left: calc(16px + env(safe-area-inset-left));
     top: env(safe-area-inset-top);
   }
@@ -544,7 +548,7 @@ a {
 @media (prefers-reduced-motion: reduce) {
   #title,
   #back,
-  #back::before,
+  #title h1 span,
   #title h1,
   #title a,
   #back:not([inert]) ~ a,
