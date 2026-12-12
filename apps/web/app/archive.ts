@@ -49,10 +49,13 @@ export async function archive(request: Request, id?: string) {
     html`
       <div id="archive">
         <nav id="title" aria-label="Archive">
-          <button type="button" id="back" aria-label="← All photos" inert>
-            <span>←</span>
-          </button>
-          <h1>All photos</h1>
+          <button
+            type="button"
+            id="back"
+            aria-label="← All photos"
+            inert
+          ></button>
+          <h1><span>All photos</span></h1>
           <a href="/about">About</a>
         </nav>
         <section id="canvas" aria-label="All photos" tabindex="0">
@@ -78,7 +81,33 @@ export async function archive(request: Request, id?: string) {
             <nav id="related" aria-label="Related photos"></nav>
           </div>
         </section>
-        <div id="status" role="status">${row}</div>
+        <div id="status" role="status">
+          ${row.length > 0 &&
+          html`<div class="first-row">
+            <script>
+              {
+                const camera = history.state?.camera;
+                if (camera) {
+                  const { x, y, zoom } = camera;
+                  if (
+                    [x, y, zoom].every(Number.isFinite) &&
+                    zoom >= 0.25 &&
+                    zoom <= 5
+                  )
+                    document.currentScript.parentElement.style.transform =
+                      'translate3d(' +
+                      x +
+                      'px,' +
+                      y +
+                      'px,0) scale(' +
+                      zoom +
+                      ')';
+                }
+              }
+            </script>
+            ${row}
+          </div>`}
+        </div>
       </div>
       ${atlas(true)}
     `,
