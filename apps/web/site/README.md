@@ -1,12 +1,17 @@
 # Photography v2
 
-The Next.js App Router serves the archive and direct photo links. `app/page.tsx`
-renders the shell and preloads `/api/photos`. The client component mounts the
-camera once. It uses the native History API for photo navigation, so moving the
-camera and opening a print require neither a React state update per frame nor
-another page request. Next route handlers call the Effect services in
-`site/src/worker.ts`. OpenNext packages the same app for Cloudflare Workers.
-Vite+ is only used for tooling, not as a second site.
+Next.js App Router route handlers serve the archive, photo links, About, APIs
+and social cards. OpenNext packages the same app for Cloudflare Workers.
+`app/document.ts` renders HTML using Hono's escaping template helper. Only
+the compiled stylesheet is inserted as raw text. Since the camera already
+owns the DOM, it mounts directly without shipping a React hydration runtime.
+History API navigation preserves the camera and avoids page requests.
+
+Vite+ bundles two browser entries and fonts under `public/gallery/` and writes
+the minified CSS to `site/dist/style.json` for Next to inline. There is no
+second site or Vite server. `pnpm build`, `pnpm typecheck` and `pnpm dev`
+generate these files; use those scripts instead of invoking Next directly.
+The dev script watches the client sources. Refresh after browser-only edits.
 
 ## Run locally
 
@@ -55,7 +60,7 @@ public read-only data; no Cloudflare login is needed locally.
   It sits directly over the full-height canvas, with no header surface or clip.
   The same heading stays in place while the arrow fades out and About
   returns. Auto-hide starts once the returning print lands.
-  `/about` shows regional photograph density, then pairs each camera with
+  `/about` shows an Equal Earth map of the whole archive, then pairs each camera with
   three photographs chosen from its public EXIF records. Returning keeps
   the same camera. A direct visit to `/about` needs neither the field nor
   the full photo manifest.
@@ -95,6 +100,16 @@ renders. A failed request leaves its preview visible. Unavailable hashes get
 a neutral fallback. No GPS means no map. The six curated About photographs
 include their manifest hashes so they don't have to wait for the archive API.
 
+The archive uses the same validated five-minute manifest cache as the API to
+render its first row as real links. The first two small WebPs and the initial
+photo on direct links can travel in the HTML. The server drops only EXIF and
+XMP chunks, retaining the compressed pixels and color profile. If fetching a
+preview fails it falls back to the public image URL. The browser reuses loaded
+images, upgrades resolution when the displayed pixel budget requires it, and
+doesn't load the grid behind a direct photo until the visitor returns. The
+server validates the manifest with Effect Schema. The client uses Effect Micro
+for requests, timeouts and cancellation instead of revalidating every record.
+
 To refresh terrain previews after imports or changes to GPS, projection or tint,
 run from the repo root:
 
@@ -107,12 +122,15 @@ crops, and rewrites only `apps/web/site/src/terrain-hashes.json`. Review and
 commit that file with the site. No credentials, uploads or R2 changes are needed.
 
 After GPS imports, run `pnpm --filter @repo/cli exec tsx scripts/generate-atlas.ts`
-and commit `apps/web/app/atlas.webp` and `atlas.json`. The script projects the
-[public-domain Natural Earth land layer](https://www.naturalearthdata.com/about/terms-of-use/)
-and groups the same public manifest by the nearest five degrees of latitude
-and longitude. Both size and opacity of the glow increase with the logarithm
-of each cell count. The output is a static image, its ThumbHash and a total,
-not an array of coordinates. No projection library or map tiles load on About.
+with [uv](https://docs.astral.sh/uv/) installed and commit `apps/web/app/atlas.svg`
+and `atlas.json` together. Only this offline task needs Python 3.12 and the
+pinned geospatial packages. It groups locations into H3 resolution-5 cells,
+then counts photographs within 600 km of each point on a 44 km grid. It
+interpolates contours and clips them to the [Natural Earth 1:50m land layer](https://www.naturalearthdata.com/about/terms-of-use/).
+City labels use direct distances to grouped cell centers before interpolation.
+Windows overlap; don't add city counts. The JSON includes the key, city
+counts, ThumbHash and a compact image of the same plate for small screens.
+No coordinates, tile requests or projection library are needed on About.
 
 ## Check a change
 
@@ -155,6 +173,28 @@ Worker on `workers.dev`. It doesn't adopt the existing bucket, KV namespace or
 search Worker. The repo root's infrastructure commands manage those separately.
 
 ## Before cutover
+
+Treat a merge to `main` as a possible production deployment. Vercel deployed
+the last merge, and both public hostnames were DNS-only CNAMEs to Vercel at
+review time. Next's production metadata targets `photos.mislavjc.com` even
+when checking a preview. Verify deployment settings and record the active
+Vercel deployment, DNS and Worker version before changing anything.
+
+For a Cloudflare cutover, get explicit approval before each production step:
+
+1. Keep the current Vercel deployment available for rollback. Confirm the
+   legacy host will still redirect paths and queries to the primary host.
+   The old app handled that redirect; this Worker does not.
+2. Deploy the reviewed head to the separate production Worker, not the
+   preview name. Check the API, representative photos, terrain, About, both
+   social cards and cold-render CPU on `workers.dev` before moving traffic.
+3. A Worker route requires a proxied DNS record. A Worker Custom Domain cannot
+   coexist with the existing same-name CNAME. Choose one routing method and
+   verify TLS and public paths before merging. Don't route the nested R2 host.
+4. For rollback, send the public hostname back to its saved Vercel target
+   and restore the prior deployment if `main` has advanced. For later Worker
+   releases, roll back the Worker version and static assets together.
+   Verify primary and legacy links again after caches and DNS settle.
 
 - `/` shows the full archive. `/photo/<uuid>`, `/photo/<uuid>.jpg`, the old
   `/<uuid>.jpg` form and `/random` resolve to a detail view. Related frames

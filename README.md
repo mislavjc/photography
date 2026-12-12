@@ -1,7 +1,8 @@
 # Photos
 
 A personal photo archive built with Next.js, Effect and Motion. OpenNext
-packages it for Cloudflare Workers. Vite+ runs the canvas checks and tests.
+packages it for Cloudflare Workers. Vite+ bundles the browser scripts and runs
+the canvas checks and tests.
 Drag or scroll the canvas, choose a print and follow related frames. **← All photos**
 returns to the same spot. The photos and manifest come from the existing read-only
 R2 public origin.

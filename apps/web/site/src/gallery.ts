@@ -1,5 +1,5 @@
 import { spatialMove } from '@ui-sdk/core';
-import type * as Effect from 'effect/Effect';
+import type * as Micro from 'effect/Micro';
 import type { Photo } from './archive';
 import { neighbours } from './collection';
 import { field } from './field';
@@ -13,7 +13,7 @@ export interface Media {
   image: (photo: Photo, width: number) => string;
   map: (
     photo: Photo & { lat: number; lon: number },
-  ) => Effect.Effect<HTMLCanvasElement | HTMLImageElement, unknown>;
+  ) => Micro.Micro<HTMLCanvasElement | HTMLImageElement, unknown>;
 }
 
 function describe(photo: Photo) {
@@ -122,9 +122,21 @@ export function gallery(
   routes = false,
 ) {
   const canvas = document.querySelector<HTMLElement>('#canvas')!;
-  const detail = document.querySelector<HTMLElement>('#detail')!;
+  const detail = document.querySelector<HTMLElement>('#detail, #cover')!;
   const about = document.querySelector<HTMLElement>('#about');
   const archive = document.querySelector<HTMLElement>('#archive');
+  const cover = document.querySelector<HTMLImageElement>('#cover img');
+  detail.id = 'detail';
+  if (cover && !photos.some((photo) => photo.id === cover.dataset.photo)) {
+    detail.hidden = true;
+    cover.remove();
+  }
+  const starting = new Map(
+    Array.from(
+      document.querySelectorAll<HTMLImageElement>('.first-print img'),
+      (image) => [image.dataset.photo, image],
+    ),
+  );
   const frame = document.querySelector<HTMLElement>('#frame')!;
   const map = document.querySelector<HTMLElement>('#map')!;
   const related = document.querySelector<HTMLElement>('#related')!;
@@ -141,6 +153,19 @@ export function gallery(
   let returning: (() => void) | undefined;
   let sequence: Photo[] = [];
   const controls = [map, engraving, related];
+  function sharpen(image: HTMLImageElement, photo: Photo) {
+    const ratio = devicePixelRatio * (window.visualViewport?.scale ?? 1);
+    if (image.naturalWidth >= Math.min(1920, Math.ceil(image.width * ratio)))
+      return;
+    void decoded(media.image(photo, 1920), 'high')
+      .then((src) => {
+        if (current === photo) image.src = src;
+      })
+      .catch(() => {
+        if (!image.naturalWidth)
+          image.alt = `Unable to load ${describe(photo)}`;
+      });
+  }
   function select(photo: Photo, button: HTMLButtonElement, shift = 0) {
     if (returning) return;
     if (routes) {
@@ -155,10 +180,12 @@ export function gallery(
     button.type = 'button';
     button.dataset.id = photo.id;
     button.style.setProperty('--ratio', `${photo.w}/${photo.h}`);
-    const image = new Image();
+    const preview = starting.get(photo.id);
+    starting.delete(photo.id);
+    const image = preview?.naturalWidth ? preview : new Image();
     image.alt = describe(photo);
     image.draggable = false;
-    image.src = placeholder(photo.thumbhash);
+    if (!image.src) image.src = placeholder(photo.thumbhash);
     if (isRelated) {
       void decoded(media.image(photo, 480))
         .then((src) => {
@@ -178,6 +205,7 @@ export function gallery(
     (photo) => print(photo, false),
     media.image,
     signal,
+    !!cover?.isConnected,
   );
   function shortcuts(photo: Photo) {
     const others = neighbours(photos, photo).slice(0, phone.matches ? 3 : 4);
@@ -303,11 +331,23 @@ export function gallery(
     } else shortcuts(photo);
     current = photo;
     if (!mobile) detail.scrollTop = 0;
-    const hero = new Image();
-    hero.src = thumbnail.currentSrc || placeholder(photo.thumbhash);
+    const hero =
+      cover?.isConnected && cover.dataset.photo === photo.id && !switching
+        ? cover
+        : new Image();
+    if (hero !== cover)
+      hero.src = thumbnail.currentSrc || placeholder(photo.thumbhash);
+    else {
+      hero.onerror = () => {
+        hero.onerror = null;
+        hero.src = placeholder(photo.thumbhash);
+      };
+      if (hero.complete && !hero.naturalWidth)
+        hero.src = placeholder(photo.thumbhash);
+    }
     hero.alt = describe(photo);
     if (!mobile || !animate) slides.reset();
-    frame.replaceChildren(hero);
+    if (hero !== cover) frame.replaceChildren(hero);
     const duration = mobile ? (shift ? 200 : 180) : switching ? 300 : 400;
     const timing = { duration, easing: 'cubic-bezier(.22,.64,.22,1)' };
     if (switching)
@@ -345,16 +385,11 @@ export function gallery(
         );
       }
     }
-    void decoded(media.image(photo, 1920))
-      .then((src) => {
-        if (current === photo) hero.src = src;
-      })
-      .catch(() => {
-        if (!hero.naturalWidth) hero.alt = `Unable to load ${describe(photo)}`;
-      });
+    sharpen(hero, photo);
   }
   function close(animate: boolean) {
     if (!current || returning) return;
+    surface.resume();
     reveal('returning');
     slides.reset();
     relief.stop();
@@ -483,8 +518,17 @@ export function gallery(
     'resize',
     () => {
       if (current && !returning) {
-        fit(frame.querySelector('img')!, current);
+        const image = frame.querySelector('img')!;
+        fit(image, current);
+        sharpen(image, current);
       }
+    },
+    { signal },
+  );
+  window.visualViewport?.addEventListener(
+    'resize',
+    () => {
+      if (current && !returning && cover?.isConnected) sharpen(cover, current);
     },
     { signal },
   );
@@ -517,8 +561,15 @@ export function gallery(
     canvas.inert = visible;
     about.hidden = !visible;
     document.title = `${visible ? 'About' : 'All photos'} — Mislav Jovanic`;
-    if (visible) about.scrollTop = 0;
-    else reveal();
+    if (visible) {
+      about.scrollTop = 0;
+      for (const preview of about.querySelectorAll<HTMLElement>(
+        '[data-hash]',
+      )) {
+        preview.style.backgroundImage = `url("${placeholder(preview.dataset.hash)}")`;
+        delete preview.dataset.hash;
+      }
+    } else reveal();
   }
   if (routes) {
     history.scrollRestoration = 'manual';
@@ -550,9 +601,9 @@ export function gallery(
         return;
       }
       if (about && !about.hidden) showAbout(false);
-      const id = location.pathname.match(
-        /^\/(?:photo\/)?([a-f\d-]+)(?:\.jpg)?\/?$/i,
-      )?.[1];
+      const id = location.pathname
+        .match(/^\/(?:photo\/)?([a-f\d-]+)(?:\.jpg)?\/?$/i)?.[1]
+        ?.toLowerCase();
       const selected =
         location.pathname === '/random'
           ? photos[Math.floor(Math.random() * photos.length)]

@@ -49,16 +49,18 @@ export function layout(photos: readonly Photo[], width: number) {
 
 export function neighbours(photos: readonly Photo[], selected: Photo) {
   const time = Date.parse(selected.date);
-  const distances = photos
-    .filter((photo) => photo.id !== selected.id)
-    .map((photo) => {
-      const age = Math.abs(time - Date.parse(photo.date));
-      const sameOrientation =
-        Math.sign(photo.w - photo.h) === Math.sign(selected.w - selected.h);
-      return { photo, score: age + (sameOrientation ? 0 : 1_800_000) };
-    });
-  return distances
-    .sort((a, b) => a.score - b.score)
-    .slice(0, 4)
-    .map((item) => item.photo);
+  const orientation = Math.sign(selected.w - selected.h);
+  const nearest: { photo: Photo; score: number }[] = [];
+  for (const photo of photos) {
+    if (photo.id === selected.id) continue;
+    const age = Math.abs(time - Date.parse(photo.date));
+    const score =
+      age + (Math.sign(photo.w - photo.h) === orientation ? 0 : 1_800_000);
+    let position = nearest.length;
+    while (position && score < nearest[position - 1]!.score) position--;
+    if (position === 4) continue;
+    nearest.splice(position, 0, { photo, score });
+    if (nearest.length > 4) nearest.pop();
+  }
+  return nearest.map((item) => item.photo);
 }

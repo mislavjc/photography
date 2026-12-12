@@ -1,4 +1,4 @@
-import * as Effect from 'effect/Effect';
+import * as Micro from 'effect/Micro';
 import type { Photo } from './archive';
 import type { Media } from './gallery';
 import { placeholder } from './placeholder';
@@ -123,9 +123,9 @@ export function minimap(
       } else layer.append(cached.cloneNode());
       return;
     }
-    cancel = Effect.runCallback(
+    const fiber = Micro.runFork(
       render({ ...photo, lat, lon }).pipe(
-        Effect.match({
+        Micro.match({
           onFailure: () => {
             if (center === point && !photo.terrainHash)
               layer.textContent = layer.dataset.location!;
@@ -144,6 +144,7 @@ export function minimap(
         }),
       ),
     );
+    cancel = () => fiber.unsafeInterrupt();
   }
   return { update, stop };
 }

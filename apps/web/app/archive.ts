@@ -1,0 +1,87 @@
+import { html } from 'hono/html';
+import { after } from 'next/server';
+
+import type { Photo } from '../site/src/archive';
+import { layout } from '../site/src/collection';
+import { imageUrl } from '../site/src/image';
+import { respond } from '../site/src/worker';
+
+import { atlas } from './about-atlas';
+import { documentResponse } from './document';
+import { firstImage } from './first-image';
+
+async function firstRow(request: Request) {
+  const response = await respond(
+    new Request(new URL('/api/photos', request.url)),
+    { waitUntil: after },
+  );
+  if (!response.ok) return [];
+  const photos: Photo[] = await response.json();
+  const first = photos.slice(0, 10);
+  const desktop = layout(first, 2400).prints;
+  const phone = layout(first, 800).prints;
+  return Promise.all(
+    first.map(async ({ id, date }, index) => {
+      const print = desktop[index]!;
+      const compact = phone[index]!;
+      const src = index < 2 ? await firstImage(id, 160) : imageUrl(id, 160);
+      return html`<a
+        class="first-print"
+        href="/photo/${id}"
+        style="--left:${print.x}px;--top:${print.y}px;--width:${print.w}px;--height:${print.h}px;
+               --x:${compact.x}px;--y:${compact.y}px;--w:${compact.w}px;--h:${compact.h}px"
+        ><img
+          src="${src}"
+          data-photo="${id}"
+          loading="${index < 2 ? 'eager' : 'lazy'}"
+          alt="${date.slice(0, 16).replace('T', ' ')}"
+      /></a>`;
+    }),
+  );
+}
+
+export async function archive(request: Request, id?: string) {
+  const image = id && (await firstImage(id, 960));
+  const row =
+    new URL(request.url).pathname === '/' ? await firstRow(request) : [];
+  return documentResponse(
+    'archive',
+    html`
+      <div id="archive">
+        <nav id="title" aria-label="Archive">
+          <button type="button" id="back" aria-label="← All photos" inert>
+            <span>←</span>
+          </button>
+          <h1>All photos</h1>
+          <a href="/about">About</a>
+        </nav>
+        <section id="canvas" aria-label="All photos" tabindex="0">
+          <div id="prints"></div>
+        </section>
+        <section
+          id="${id ? 'cover' : 'detail'}"
+          aria-label="Photo"
+          ${!id && html`hidden`}
+        >
+          <div id="stage">
+            <div id="frame">
+              ${id &&
+              html`<img
+                data-photo="${id}"
+                src="${image}"
+                fetchpriority="high"
+                alt="Photograph by Mislav Jovanic"
+              />`}
+            </div>
+            <div id="map" hidden></div>
+            <div id="scales"></div>
+            <nav id="related" aria-label="Related photos"></nav>
+          </div>
+        </section>
+        <div id="status" role="status">${row}</div>
+      </div>
+      ${atlas(true)}
+    `,
+    id,
+  );
+}

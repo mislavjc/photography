@@ -7,8 +7,9 @@ export function placeholder(hash?: string) {
   );
 }
 
-export async function decoded(url: string) {
+export async function decoded(url: string, priority: 'auto' | 'high' = 'auto') {
   const image = new Image();
+  image.fetchPriority = priority;
   image.src = url;
   await image.decode();
   return image.src;

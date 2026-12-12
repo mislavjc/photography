@@ -5,7 +5,12 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "outputs": [".next/**", "!.next/cache/**", "dist/**"],
+      "outputs": [
+        ".next/**",
+        "!.next/cache/**",
+        "dist/**",
+        "public/gallery/**"
+      ],
       "env": ["R2_PUBLIC_URL", "NEXT_PUBLIC_R2_URL", "R2_VARIANTS_PREFIX"]
     },
     "typecheck": {

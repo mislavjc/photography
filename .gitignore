@@ -23,6 +23,7 @@ playwright-report
 # next.js
 .next
 .open-next
+apps/web/public/gallery/
 out
 
 # production

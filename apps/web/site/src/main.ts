@@ -1,56 +1,52 @@
-import * as Data from 'effect/Data';
-import * as Effect from 'effect/Effect';
-import * as Schema from 'effect/Schema';
-import { Photos, type Photo } from './archive';
+import * as Micro from 'effect/Micro';
+import './about';
+import type { Photo } from './archive';
 import { gallery } from './gallery';
+import { imageUrl } from './image';
 import { terrain } from './terrain';
 
-class ArchiveUnavailable extends Data.TaggedError('ArchiveUnavailable')<{
+class ArchiveUnavailable extends Micro.TaggedError('ArchiveUnavailable')<{
   cause: unknown;
 }> {}
 
-class Archive extends Effect.Service<Archive>()('Archive', {
-  sync: () => ({
-    photos: Effect.tryPromise({
-      try: async (signal) => {
-        const response = await fetch('/api/photos', { signal });
-        if (!response.ok) throw new Error(`Archive: ${response.status}`);
-        return response.json() as Promise<unknown>;
-      },
-      catch: (cause) => new ArchiveUnavailable({ cause }),
-    }).pipe(
-      Effect.timeout('25 seconds'),
-      Effect.flatMap(Schema.decodeUnknown(Photos)),
-    ),
-    image: (photo: Photo, width: number) => {
-      const profile = width > 960 ? 'large/webp/1920' : `grid/webp/${width}`;
-      return `https://r2.photos.mislavjc.com/variants/${profile}/${photo.id}.webp`;
+const archive = {
+  photos: Micro.tryPromise({
+    try: async (signal) => {
+      const response = await fetch('/api/photos', { signal });
+      if (!response.ok) throw new Error(`Archive: ${response.status}`);
+      const photos: unknown = await response.json();
+      if (!Array.isArray(photos)) throw new Error('Invalid archive');
+      return photos as Photo[];
     },
-    map: ({ lat, lon }: { lat: number; lon: number }) => terrain(lat, lon),
-  }),
-}) {}
+    catch: (cause) => new ArchiveUnavailable({ cause }),
+  }).pipe(Micro.timeout(25_000)),
+  image: (photo: Photo, width: number) => imageUrl(photo.id, width),
+  map: ({ lat, lon }: { lat: number; lon: number }) => terrain(lat, lon),
+};
 
-export function mount() {
-  let dispose: (() => void) | undefined;
-  let interrupt: (() => void) | undefined;
+function mount() {
   const status = document.querySelector<HTMLElement>('#status')!;
-  const start = Effect.gen(function* () {
-    status.textContent = 'Loading photographs…';
-    const archive = yield* Archive;
+  const cover = document.querySelector<HTMLElement>('#cover');
+  const start = Micro.gen(function* () {
+    if (!status.firstElementChild && !cover)
+      status.textContent = 'Loading photographs…';
     const photos = yield* archive.photos;
     if (!photos.length) {
+      if (cover) cover.hidden = true;
       status.textContent = 'No photographs yet.';
       return;
     }
+    gallery(photos, archive, true);
+    status.replaceChildren();
     status.hidden = true;
-    dispose = gallery(photos, archive, true);
-  }).pipe(Effect.provide(Archive.Default));
+  });
 
   function load() {
-    interrupt = Effect.runCallback(
+    Micro.runFork(
       start.pipe(
-        Effect.catchAll(() =>
-          Effect.sync(() => {
+        Micro.catchAll(() =>
+          Micro.sync(() => {
+            if (cover) cover.hidden = true;
             status.textContent = 'Could not load the archive.';
             const retry = document.createElement('button');
             retry.type = 'button';
@@ -64,8 +60,6 @@ export function mount() {
   }
 
   load();
-  return () => {
-    interrupt?.();
-    dispose?.();
-  };
 }
+
+mount();

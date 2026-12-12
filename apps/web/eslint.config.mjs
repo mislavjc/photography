@@ -1,3 +1,5 @@
 import { nextConfig } from '@repo/eslint-config/next';
 
-export default nextConfig;
+const config = [...nextConfig, { ignores: ['public/gallery/**'] }];
+
+export default config;

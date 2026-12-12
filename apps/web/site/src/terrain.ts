@@ -1,9 +1,8 @@
-import * as Data from 'effect/Data';
-import * as Effect from 'effect/Effect';
+import * as Micro from 'effect/Micro';
 import { project } from './project';
 export { project } from './project';
 
-export class TerrainError extends Data.TaggedError('TerrainError')<{
+export class TerrainError extends Micro.TaggedError('TerrainError')<{
   cause: unknown;
 }> {}
 
@@ -52,16 +51,16 @@ export function terrain(lat: number, lon: number) {
       tiles.push({ x, y });
     }
   }
-  return Effect.gen(function* () {
+  return Micro.gen(function* () {
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const context = canvas.getContext('2d');
     if (!context) return yield* new TerrainError({ cause: 'No 2D context' });
-    yield* Effect.forEach(
+    yield* Micro.forEach(
       tiles,
       ({ x, y }) =>
-        Effect.tryPromise({
+        Micro.tryPromise({
           try: async (signal) => {
             const response = await fetch(
               `/api/terrain/${(x + 4096) % 4096}/${y}.png`,
@@ -82,5 +81,5 @@ export function terrain(lat: number, lon: number) {
     tint(image.data);
     context.putImageData(image, 0, 0);
     return canvas;
-  }).pipe(Effect.timeout('8 seconds'));
+  }).pipe(Micro.timeout(8_000));
 }
