@@ -1,4 +1,4 @@
-import { Atlas } from '../archive';
+import { Atlas } from '../about-atlas';
 
 import { EscapeToArchive } from './escape';
 
