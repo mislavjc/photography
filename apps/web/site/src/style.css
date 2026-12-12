@@ -411,6 +411,7 @@ a {
 #frame img {
   position: absolute;
   inset: 0;
+  transform: translateZ(0);
   transform-origin: 0 0;
   cursor: zoom-in;
   touch-action: pan-y;
@@ -425,7 +426,6 @@ a {
   transition: opacity 160ms ease-out;
 }
 #detail.inspecting {
-  z-index: 3;
   overflow: hidden;
 }
 #detail.inspecting #frame,
@@ -434,11 +434,23 @@ a {
   touch-action: none;
 }
 #detail.inspecting #frame::before {
-  opacity: 1;
   pointer-events: auto;
 }
-#detail.inspecting #frame:focus-visible {
-  outline: none;
+#detail.inspecting:not(.fitting) #frame::before {
+  opacity: 1;
+}
+#title:has(~ #detail.inspecting:not(.fitting)) {
+  opacity: 0;
+}
+#detail.fitting #frame::before,
+#title:has(~ #detail.fitting) {
+  transition: opacity 180ms ease-out 60ms;
+}
+#detail.inspecting:not(.fitting) #frame:focus-visible {
+  outline-color: transparent;
+}
+#detail.fitting #frame:focus-visible {
+  transition: outline-color 150ms ease-out 130ms;
 }
 #detail.inspecting #frame:focus-visible::before {
   outline: 1px solid #111;
@@ -583,6 +595,9 @@ a {
 }
 @media (prefers-reduced-motion: reduce) {
   #frame::before,
+  #detail.fitting #frame:focus-visible,
+  #detail.fitting #frame::before,
+  #title:has(~ #detail.fitting),
   #title,
   #back,
   #title h1 span,

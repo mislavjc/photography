@@ -36,7 +36,7 @@ export function inspection(
     if (!photo) return;
     photo.style.transform = '';
     photo = undefined;
-    detail.classList.remove('inspecting');
+    detail.classList.remove('inspecting', 'fitting');
     frame.classList.remove('dragging');
     frame.setAttribute('aria-label', 'Zoom in on photo');
     frame.setAttribute('aria-keyshortcuts', '+ =');
@@ -86,29 +86,41 @@ export function inspection(
   }
 
   function change(next: Camera, smooth = true) {
-    stop();
     const end = constrain(next);
-    if (!smooth || reduced.matches) {
+    const fitting = end.zoom === 1;
+    if (fitting && target?.zoom === 1 && !reduced.matches) return;
+    stop();
+    detail.classList.toggle('fitting', fitting);
+    if (reduced.matches || (fitting ? view.zoom === 1 : !smooth)) {
       paint(end);
-      if (end.zoom === 1 && !pointers.size) reset();
+      if (fitting && !pointers.size) reset();
       return;
     }
     target = end;
     const from = view;
-    const motion = spring({ keyframes: [0, 1], duration: 320, bounce: 0 });
+    const motion = spring({
+      keyframes: [0, 1],
+      bounce: 0,
+      ...(fitting
+        ? { visualDuration: 0.18, restDelta: 0.00005, restSpeed: 0.003 }
+        : { duration: 320 }),
+    });
     const start = performance.now();
     const tick = (now: number) => {
       const { value, done } = motion.next(Math.max(0, now - start));
       if (done) {
         paint(end);
         target = undefined;
-        if (end.zoom === 1) reset();
+        if (fitting && !pointers.size) reset();
         return;
       }
+      const progress = fitting
+        ? (from.zoom - from.zoom ** (1 - value)) / (from.zoom - 1)
+        : value;
       paint({
-        x: from.x + (end.x - from.x) * value,
-        y: from.y + (end.y - from.y) * value,
-        zoom: from.zoom + (end.zoom - from.zoom) * value,
+        x: from.x + (end.x - from.x) * progress,
+        y: from.y + (end.y - from.y) * progress,
+        zoom: from.zoom + (end.zoom - from.zoom) * progress,
       });
       animation = requestAnimationFrame(tick);
     };
@@ -120,10 +132,9 @@ export function inspection(
   }
 
   function magnify(from: Point, factor: number, smooth = true, to = from) {
-    change(
-      move(smooth && target ? target : view, from, to, factor, 16),
-      smooth,
-    );
+    if (target?.zoom === 1 && factor <= 1) return;
+    const start = smooth && target && target.zoom > 1 ? target : view;
+    change(move(start, from, to, factor, 16), smooth);
   }
 
   function toggle(point?: Point) {

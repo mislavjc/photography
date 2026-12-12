@@ -1002,6 +1002,53 @@ test('pinch or wheel on a portrait, then pan and fit by keyboard', async ({
   await expect(page).toHaveURL(`/photo/${photos[2]!.id}`);
 });
 
+test('a panned photo settles into fit once and can be grabbed on the way', async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.goto(`/photo/${photos[0]!.id}`);
+  const photo = page.locator('#detail #frame img');
+  await expect(photo).toBeVisible();
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+  const original = (await photo.boundingBox())!;
+  const wheel = (deltaY: number) =>
+    photo.dispatchEvent('wheel', {
+      ctrlKey: true,
+      deltaY,
+      clientX: original.x + original.width / 2,
+      clientY: original.y + original.height / 2,
+    });
+  await wheel(-80);
+  await page.keyboard.press('ArrowUp');
+  const panned = (await photo.boundingBox())!;
+  await wheel(100);
+  expect(await photo.boundingBox()).toEqual(panned);
+  await page.clock.runFor(80);
+  const returning = (await photo.boundingBox())!;
+  expect(returning.width).toBeLessThan(panned.width);
+  expect(returning.width).toBeGreaterThan(original.width);
+  await wheel(-30);
+  const grabbed = (await photo.boundingBox())!;
+  expect(grabbed.width).toBeGreaterThan(returning.width);
+  await page.clock.runFor(500);
+  expect(await photo.boundingBox()).toEqual(grabbed);
+  await page.keyboard.press('0');
+  await page.clock.runFor(160);
+  const frame = page.locator('#frame');
+  await expect(frame).toHaveAccessibleName('Fit photo');
+  const near = (await photo.boundingBox())!;
+  for (let i = 0; i < 8; i++) {
+    await wheel(10);
+    await page.clock.runFor(20);
+  }
+  const landing = (await photo.boundingBox())!;
+  expect(landing.width).toBeLessThan(near.width);
+  expect(landing.width - original.width).toBeLessThan(1);
+  await page.clock.runFor(160);
+  await expect(frame).toHaveAccessibleName('Zoom in on photo');
+  expect(await photo.boundingBox()).toEqual(original);
+});
+
 test('touch browsing keeps the same rail, frame and return path across orientations', async ({
   page,
   isMobile,
