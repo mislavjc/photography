@@ -5,7 +5,7 @@ import { neighbours } from './collection';
 import { field } from './field';
 import { navigation } from './navigation';
 import { decoded, placeholder } from './placeholder';
-import { scales, settings } from './scales';
+import { arcAngle, scales, settings } from './scales';
 
 export interface Media {
   image: (photo: Photo, width: number) => string;
@@ -31,6 +31,83 @@ function fit(image: HTMLImageElement, photo: Photo) {
 
 function delta(from: DOMRect, to: DOMRect) {
   return `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(${from.width / to.width}, ${from.height / to.height})`;
+}
+
+function marks(row: SVGGElement) {
+  return new Map(
+    Array.from(row.querySelectorAll<SVGElement>('[data-stop]'), (mark) => [
+      `${mark.dataset.stop}:${mark.textContent}`,
+      mark,
+    ]),
+  );
+}
+
+function hiddenStop(mark: SVGElement, row: SVGGElement, limit: number) {
+  const angle =
+    (Number(mark.dataset.stop) - Number(row.dataset.center)) *
+    Number(row.dataset.step);
+  return {
+    transform: `rotate(${Math.max(-limit, Math.min(limit, angle))}rad)`,
+    opacity: '0',
+  };
+}
+
+function turnScales(
+  svg: SVGSVGElement,
+  photo: Photo,
+  small: boolean,
+  timing: KeyframeAnimationOptions,
+) {
+  const next = document.createElement('template');
+  next.innerHTML = scales(photo, small);
+  const limit = arcAngle(small);
+  for (const row of svg.querySelectorAll<SVGGElement>('[data-unit]')) {
+    const target = next.content.querySelector<SVGGElement>(
+      `[data-unit="${row.dataset.unit}"]`,
+    );
+    if (!target) {
+      row.remove();
+      continue;
+    }
+    target.remove();
+    if (row.dataset.value === target.dataset.value) continue;
+    const running = row.getAnimations({ subtree: true });
+    const before = marks(row);
+    const after = marks(target);
+    const moves = [];
+    for (const key of new Set([...before.keys(), ...after.keys()])) {
+      const old = before.get(key);
+      const dest = after.get(key);
+      const mark = old ?? dest!;
+      const style = old && (running.length ? getComputedStyle(old) : old.style);
+      const from = style
+        ? { transform: style.transform, opacity: style.opacity || '1' }
+        : hiddenStop(mark, row, limit);
+      const to = dest
+        ? { transform: dest.style.transform, opacity: '1' }
+        : hiddenStop(mark, target, limit);
+      const frames =
+        mark instanceof SVGTextElement && (!old || !dest)
+          ? [from, { opacity: '0', offset: 0.45 }, to]
+          : [from, to];
+      moves.push({ mark, frames, to });
+    }
+    running.forEach((animation) => animation.cancel());
+    Object.assign(row.dataset, target.dataset);
+    const ring = row.querySelector('g')!;
+    for (const { mark, frames, to } of moves) {
+      if (!mark.isConnected) ring.append(mark);
+      Object.assign(mark.style, to);
+      const move = mark.animate(frames, timing);
+      if (to.opacity === '0') {
+        move.onfinish = () => {
+          if (mark.style.opacity === '0' && !mark.getAnimations().length)
+            mark.remove();
+        };
+      }
+    }
+  }
+  svg.append(...next.content.querySelectorAll('[data-unit]'));
 }
 
 export function gallery(
@@ -95,8 +172,10 @@ export function gallery(
     media.image,
     signal,
   );
-  function instruments(photo: Photo) {
-    engraving.innerHTML = scales(photo, phone.matches);
+  function instruments(photo: Photo, turn?: KeyframeAnimationOptions) {
+    if (turn)
+      turnScales(engraving.querySelector('svg')!, photo, phone.matches, turn);
+    else engraving.innerHTML = scales(photo, phone.matches);
     engraving.setAttribute('role', 'img');
     engraving.setAttribute(
       'aria-label',
@@ -158,10 +237,13 @@ export function gallery(
     hero.src = thumbnail.currentSrc || placeholder(photo.thumbhash);
     hero.alt = describe(photo);
     frame.replaceChildren(hero);
-    instruments(photo);
+    const duration = switching ? 300 : 400;
+    const timing = { duration, easing: 'cubic-bezier(.22,.64,.22,1)' };
+    if (switching)
+      engraving.getAnimations().forEach((animation) => animation.cancel());
+    instruments(photo, switching && animate ? timing : undefined);
     fit(hero, photo);
     back.focus({ preventScroll: true });
-    const duration = switching ? 300 : 400;
     if (animate) {
       if (!switching)
         canvas.animate(
@@ -173,9 +255,9 @@ export function gallery(
           { transform: delta(from, hero.getBoundingClientRect()) },
           { transform: 'translate(0px, 0px) scale(1)' },
         ],
-        { duration, easing: 'cubic-bezier(.22,.64,.22,1)' },
+        timing,
       );
-      for (const element of [engraving, related]) {
+      for (const element of switching ? [related] : [engraving, related]) {
         element.animate(
           [
             { opacity: 0, transform: 'translateY(5px)' },
@@ -327,11 +409,16 @@ export function gallery(
     () => {
       if (current && !returning) {
         fit(frame.querySelector('img')!, current);
-        engraving.innerHTML = scales(current, phone.matches);
       }
     },
     { signal },
   );
+  function resetScales() {
+    if (current && !returning)
+      engraving.innerHTML = scales(current, phone.matches);
+  }
+  phone.addEventListener('change', resetScales, { signal });
+  reduced.addEventListener('change', resetScales, { signal });
   function showAbout(visible: boolean) {
     if (!about || !archive) return;
     surface.stop();

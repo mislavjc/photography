@@ -614,3 +614,75 @@ test('photos and terrain start with the right ThumbHash and survive failures', a
     await expect(example.locator('img')).toHaveCSS('opacity', '0');
   }
 });
+
+test('related photos turn only changed markings and reverse from the visible angle', async ({
+  page,
+}) => {
+  const archive = [
+    { ...photos[2]!, shutter: '1/105' },
+    { ...photos[4]!, aperture: 2.8, shutter: '1/500', mm: null },
+  ];
+  await page.route('**/api/photos', (route) =>
+    route.fulfill({ json: archive }),
+  );
+  await page.goto(`/photo/${archive[0]!.id}`);
+  const scales = page.locator('#scales');
+  await expect(scales.locator('circle')).toHaveCount(4);
+  const sample = await scales.evaluate((el) => {
+    const svg = el.querySelector('svg')!;
+    const row = svg.querySelector('[data-unit="f"]')!;
+    const index = row.querySelector('circle')!;
+    const label = row.querySelector('text[data-stop="3"]')!;
+    const tick = row.querySelector('line[data-stop="3"]')!;
+    const angle = (node: Element) =>
+      new DOMMatrix(getComputedStyle(node).transform).b;
+    const switchPhoto = (time: number) => {
+      document.querySelector<HTMLButtonElement>('#related button')!.click();
+      for (const move of svg.getAnimations({ subtree: true })) {
+        move.pause();
+        move.currentTime = time;
+      }
+    };
+    const initial = svg.getAnimations({ subtree: true }).length;
+    switchPhoto(70);
+    const mid = angle(label);
+    const line = angle(tick);
+    const steady = svg.querySelector('[data-unit="ISO"]')!;
+    const still = steady.getAnimations({ subtree: true }).length;
+    const missing = !svg.querySelector('[data-unit="mm"]');
+    const outgoing = Array.from(svg.querySelectorAll('text')).find(
+      (text) => text.textContent === '105',
+    )!;
+    outgoing.getAnimations()[0]!.finish();
+    switchPhoto(0);
+    const reversed = angle(label);
+    const fixed = index.isConnected && !el.getAnimations().length;
+    svg.getAnimations({ subtree: true }).forEach((move) => move.finish());
+    return {
+      initial,
+      mid,
+      line,
+      still,
+      missing,
+      reversed,
+      fixed,
+      end: angle(label),
+    };
+  });
+  expect(sample.initial).toBe(0);
+  expect(sample.mid).toBeGreaterThan(0);
+  expect(sample.line).toBeCloseTo(sample.mid, 5);
+  expect(sample.still).toBe(0);
+  expect(sample.missing).toBe(true);
+  expect(sample.reversed).toBeCloseTo(sample.mid, 5);
+  expect(sample.fixed).toBe(true);
+  expect(sample.end).toBeCloseTo(0, 5);
+  await expect(scales.locator('circle')).toHaveCount(4);
+  await expect(scales.getByText('105', { exact: true })).toBeVisible();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.locator('#related button').first().click();
+  await expect(scales).toHaveAccessibleName('f 2.8, 1/500 seconds, ISO 500');
+  expect(
+    await scales.evaluate((el) => el.getAnimations({ subtree: true }).length),
+  ).toBe(0);
+});

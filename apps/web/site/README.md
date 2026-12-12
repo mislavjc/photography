@@ -37,12 +37,16 @@ public read-only data; no Cloudflare login is needed locally.
   focus without opening a photo. Home/End reach the first/last visible
   print. Enter or Space opens it. Vercel UI SDK's `spatialMove` from
   `@ui-sdk/core` chooses the focus target from the visible buttons only.
+  Changing the photo via a related print turns just the changed settings
+  around their arc centres. The scales share the photo's 300ms timing.
+  A second change interrupts from the visible angles; the indices stay fixed.
 - The top-left navigation fades away after 2.4 seconds. Move to the corner,
   focus the About link with Tab or Home, or tap empty space to reveal it.
   It sits directly over the full-height canvas, with no header surface or clip.
   `/about` shows regional photograph density, then pairs each camera with
   three photographs chosen from its public EXIF records. Returning keeps
-  the same camera.
+  the same camera. A direct visit to `/about` needs neither the field nor
+  the full photo manifest.
 
 Browsers do not reliably report the device behind a wheel event. The site
 treats smooth, two-axis streams as pan and coarse vertical ticks as zoom.
