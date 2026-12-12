@@ -18,6 +18,28 @@ Open the URL Vite prints (usually `http://localhost:3000`). The Cloudflare
 plugin runs the Worker locally on the same port. You don't need a Cloudflare
 account or the Next.js dev server.
 
+## Navigate All photos
+
+- Drag a print or the space between prints, swipe with one finger, or scroll
+  with two fingers on a trackpad. Arrow keys pan in 100px steps.
+- Pinch on the screen or trackpad, or turn a mouse wheel, to zoom at the
+  fingers or pointer. `+` and `-` zoom around the viewport centre. Press `0`
+  to reset. Zoom ranges from 25% to 500%.
+- Click or tap a print to open it. The back button, Escape and browser Back
+  return to the same pan and zoom, even after visiting related photos.
+
+Browsers do not reliably report the device behind a wheel event. The site
+treats smooth, two-axis streams as pan and coarse vertical ticks as zoom.
+Ctrl-wheel explicitly zooms. The field keeps fixed print coordinates and
+transforms a single layer each frame. For large archives it mounts the visible
+cells plus one cell of overscan and retains up to 64 small prints. It allows
+18 concurrent loads for thumbnails up to 240px wide, reducing the limit to
+six for larger images. During a zoom it waits for 120ms of quiet before
+upgrading to the sharper WebP size. The layer rasterizes at power-of-two
+intervals: CSS `zoom` changes the paint resolution and the inverse `scale`
+keeps the same world coordinates. This avoids painting a full-size layer for
+hundreds of tiny prints at 25%.
+
 ## Check a change
 
 Run these commands from `apps/web`:

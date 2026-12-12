@@ -21,8 +21,8 @@ class Archive extends Effect.Service<Archive>()('Archive', {
       Effect.timeout('25 seconds'),
       Effect.flatMap(Schema.decodeUnknown(Photos)),
     ),
-    image: (photo: Photo, full: boolean) => {
-      const profile = full ? 'large/webp/1920' : 'grid/webp/480';
+    image: (photo: Photo, width: number) => {
+      const profile = width > 960 ? 'large/webp/1920' : `grid/webp/${width}`;
       return `https://r2.photos.mislavjc.com/variants/${profile}/${photo.id}.webp`;
     },
     map: ({ lat, lon }: { lat: number; lon: number }) => terrain(lat, lon),

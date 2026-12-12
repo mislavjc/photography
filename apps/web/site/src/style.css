@@ -85,7 +85,7 @@ img {
   top: calc(64px + env(safe-area-inset-top));
   cursor: grab;
   user-select: none;
-  touch-action: pan-x pan-y pinch-zoom;
+  touch-action: none;
 }
 #canvas.dragging,
 #canvas.dragging button {
@@ -93,9 +93,18 @@ img {
 }
 #prints {
   position: relative;
+  contain: layout paint;
+  transform-origin: 0 0;
+  will-change: transform;
 }
 .print {
   position: absolute;
+  contain: strict;
+  touch-action: none;
+  background: #f4f4f2;
+}
+.print img:not([src]) {
+  opacity: 0;
 }
 .print img,
 #frame img,

@@ -1,17 +1,17 @@
 import { Effect } from 'effect';
 import type { Photo } from './archive';
-import { layout, neighbours } from './collection';
+import { neighbours } from './collection';
+import { field } from './field';
 import { scales, settings } from './scales';
 
 export interface Media {
-  image: (photo: Photo, full: boolean) => string;
+  image: (photo: Photo, width: number) => string;
   map: (
     photo: Photo & { lat: number; lon: number },
   ) => Effect.Effect<HTMLCanvasElement | HTMLImageElement, unknown>;
 }
 
 const canvas = document.querySelector<HTMLElement>('#canvas')!;
-const prints = document.querySelector<HTMLElement>('#prints')!;
 const detail = document.querySelector<HTMLElement>('#detail')!;
 const title = document.querySelector<HTMLElement>('#title')!;
 const frame = document.querySelector<HTMLElement>('#frame')!;
@@ -26,40 +26,6 @@ function describe(photo: Photo) {
   return [photo.place, photo.date.slice(0, 16).replace('T', ' ')]
     .filter(Boolean)
     .join(' · ');
-}
-
-function dragToPan() {
-  let drag: { x: number; y: number; left: number; top: number } | undefined;
-  canvas.addEventListener('pointerdown', (event) => {
-    if (event.pointerType !== 'mouse' || event.button !== 0) return;
-    drag = {
-      x: event.clientX,
-      y: event.clientY,
-      left: canvas.scrollLeft,
-      top: canvas.scrollTop,
-    };
-  });
-  canvas.addEventListener('pointermove', (event) => {
-    if (!drag || event.pointerType !== 'mouse') return;
-    if (!event.buttons) {
-      end();
-      return;
-    }
-    const dx = drag.x - event.clientX;
-    const dy = drag.y - event.clientY;
-    if (Math.hypot(dx, dy) < 4 && !canvas.hasPointerCapture(event.pointerId))
-      return;
-    canvas.setPointerCapture(event.pointerId);
-    canvas.classList.add('dragging');
-    canvas.scrollTo(drag.left + dx, drag.top + dy);
-  });
-  function end() {
-    drag = undefined;
-    canvas.classList.remove('dragging');
-  }
-  window.addEventListener('pointerup', end);
-  window.addEventListener('pointercancel', end);
-  window.addEventListener('blur', end);
 }
 
 function fit(image: HTMLImageElement, photo: Photo) {
@@ -85,18 +51,6 @@ export function gallery(
   let cancelTerrain: (() => void) | undefined;
   let returning: (() => void) | undefined;
   const controls = [map, engraving, related];
-  const buttons = new Map<string, HTMLButtonElement>();
-  const observer = new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        const image = entry.target as HTMLImageElement;
-        image.src = image.dataset.src!;
-        observer.unobserve(image);
-      }
-    },
-    { root: canvas, rootMargin: '220px' },
-  );
   function print(photo: Photo, isRelated: boolean) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -105,11 +59,9 @@ export function gallery(
     const image = new Image();
     image.alt = describe(photo);
     image.draggable = false;
-    if (isRelated) image.src = media.image(photo, false);
+    if (isRelated) image.src = media.image(photo, 480);
     else {
       button.className = 'print';
-      image.dataset.src = media.image(photo, false);
-      observer.observe(image);
     }
     button.append(image);
     button.onclick = (event) => {
@@ -123,28 +75,12 @@ export function gallery(
     };
     return button;
   }
-  function arrange() {
-    const field = layout(photos, canvas.clientWidth);
-    prints.style.width = `${field.width}px`;
-    prints.style.height = `${field.height}px`;
-    photos.forEach((photo, i) => {
-      const { x, y, w, h } = field.prints[i]!;
-      const button = buttons.get(photo.id)!;
-      Object.assign(button.style, {
-        left: `${x}px`,
-        top: `${y}px`,
-        width: `${w}px`,
-        height: `${h}px`,
-      });
-    });
-  }
-  for (const photo of photos) {
-    const button = print(photo, false);
-    buttons.set(photo.id, button);
-    prints.append(button);
-  }
-  arrange();
-  dragToPan();
+  const surface = field(
+    canvas,
+    photos,
+    (photo) => print(photo, false),
+    media.image,
+  );
   function instruments(photo: Photo) {
     engraving.innerHTML = scales(photo, phone.matches);
     engraving.setAttribute('role', 'img');
@@ -199,7 +135,7 @@ export function gallery(
     detail.scrollTop = 0;
     frame.style.setProperty('--ratio', `${photo.w}/${photo.h}`);
     const hero = new Image();
-    hero.src = thumbnail.currentSrc || media.image(photo, false);
+    hero.src = thumbnail.currentSrc || media.image(photo, 480);
     hero.alt = describe(photo);
     frame.replaceChildren(hero);
     instruments(photo);
@@ -235,7 +171,7 @@ export function gallery(
       }
     }
     const full = new Image();
-    full.src = media.image(photo, true);
+    full.src = media.image(photo, 1920);
     void full
       .decode()
       .then(() => {
@@ -249,15 +185,16 @@ export function gallery(
     if (!current || returning) return;
     cancelTerrain?.();
     const hero = frame.querySelector('img')!;
-    const target = buttons.get(current.id)!;
-    const rect = target.getBoundingClientRect();
+    const target = surface.button(current);
+    const rect = target?.getBoundingClientRect();
     const visible =
+      rect &&
       rect.left >= 0 &&
       rect.right <= innerWidth &&
       rect.top >= canvas.offsetTop &&
       rect.bottom <= innerHeight;
     const offCanvas = !visible && target !== origin;
-    const destination = offCanvas ? origin : target;
+    const destination = offCanvas || !target ? origin : target;
     const finish = () => {
       current = undefined;
       returning = undefined;
@@ -324,10 +261,9 @@ export function gallery(
     const next = photos[index];
     if (!next) return;
     if (routes) history.replaceState(history.state, '', `/photo/${next.id}`);
-    open(next, buttons.get(next.id)!, false);
+    open(next, surface.button(next) ?? print(next, false), false);
   });
   window.addEventListener('resize', () => {
-    arrange();
     if (current && !returning) {
       fit(frame.querySelector('img')!, current);
       engraving.innerHTML = scales(current, phone.matches);
@@ -348,9 +284,9 @@ export function gallery(
         if (location.pathname !== '/') history.replaceState(null, '', '/');
         return;
       }
-      const button = buttons.get(selected.id)!;
-      if (!history.state?.fromCanvas)
-        button.scrollIntoView({ block: 'center', inline: 'center' });
+      const button = history.state?.fromCanvas
+        ? (surface.button(selected) ?? print(selected, false))
+        : surface.reveal(selected);
       history.replaceState(history.state, '', `/photo/${selected.id}`);
       open(selected, button, false);
     };

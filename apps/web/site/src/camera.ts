@@ -1,0 +1,18 @@
+export type Point = { x: number; y: number };
+export type Camera = Point & { zoom: number };
+
+export const home: Camera = { x: 0, y: 0, zoom: 1 };
+
+export function move(
+  camera: Camera,
+  from: Point,
+  to: Point,
+  factor = 1,
+): Camera {
+  const zoom = Math.max(0.25, Math.min(5, camera.zoom * factor));
+  return {
+    x: to.x - ((from.x - camera.x) * zoom) / camera.zoom,
+    y: to.y - ((from.y - camera.y) * zoom) / camera.zoom,
+    zoom,
+  };
+}

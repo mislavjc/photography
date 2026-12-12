@@ -38,6 +38,9 @@ export function layout(photos: readonly Photo[], width: number) {
   });
   return {
     prints,
+    columns,
+    pitch,
+    side,
     width: Math.ceil((columns + 0.34) * pitch),
     height: rows * pitch,
   };

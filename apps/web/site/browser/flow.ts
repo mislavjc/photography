@@ -82,3 +82,75 @@ test('legacy URLs, keyboard, reduced motion and missing GPS', async ({
   await page.goBack();
   await expect(page.locator('#detail')).toBeHidden();
 });
+
+test('move a large field, zoom at a print and restore the exact view', async ({
+  page,
+  isMobile,
+}) => {
+  const archive = Array.from({ length: 3262 }, (_, i) => ({
+    ...photos[i % photos.length]!,
+    id: `00000000-0000-7c68-b80c-${String(i).padStart(12, '0')}`,
+  }));
+  await page.route('**/api/photos', (route) =>
+    route.fulfill({ json: archive }),
+  );
+  await page.goto('/');
+  const layer = page.locator('#prints');
+  const pose = () => layer.evaluate((el) => el.style.transform);
+  const prints = page.locator('.print');
+  await prints.first().waitFor();
+  const home = await pose();
+  expect(await prints.count()).toBeLessThan(65);
+  const bounds = (await prints.nth(1).boundingBox())!;
+  const x = bounds.x + bounds.width / 2;
+  const y = bounds.y + bounds.height / 2;
+  const top = (await layer.boundingBox())!.y;
+  if (isMobile) {
+    const input = await page.context().newCDPSession(page);
+    const touch = (
+      type: 'touchStart' | 'touchMove' | 'touchEnd',
+      ...xs: number[]
+    ) =>
+      input.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: xs.map((left, id) => ({ x: left, y, id })),
+      });
+    await touch('touchStart', x - 20);
+    await touch('touchStart', x - 20, x + 20);
+    await touch('touchMove', x - 40, x + 40);
+    await touch('touchEnd');
+  } else {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 60, y - 30, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(pose).toContain('translate3d(-60px, -30px');
+    await page.mouse.wheel(60, 40);
+    await expect.poll(pose).toContain('translate3d(-120px, -70px');
+    await page.keyboard.press('0');
+    await expect.poll(pose).toBe(home);
+    await page.mouse.move(x, y);
+    await page.mouse.wheel(0, -100);
+  }
+  await expect.poll(pose).not.toBe(home);
+  await expect(page.locator('#detail')).toBeHidden();
+  const before = await pose();
+  const print = page.locator(`[data-id="${archive[1]!.id}"]`);
+  const box = (await print.boundingBox())!;
+  expect(box.width / bounds.width).toBeCloseTo(isMobile ? 2 : Math.exp(0.2), 3);
+  expect(box.x + box.width / 2).toBeCloseTo(x, 2);
+  expect(box.y + box.height / 2 - top).toBeCloseTo(y - top, 2);
+  if (isMobile) await page.touchscreen.tap(x, y);
+  else await page.mouse.click(x, y);
+  await expect(page.locator('#detail')).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await page.goBack();
+  await expect(page.locator('#detail')).toBeHidden();
+  expect(await pose()).toBe(before);
+  await page.keyboard.press('0');
+  await expect.poll(pose).toBe(home);
+  await page.keyboard.press('=');
+  await expect.poll(pose).toContain('scale(1.25)');
+  await page.keyboard.press('-');
+  await expect.poll(pose).toBe(home);
+});
