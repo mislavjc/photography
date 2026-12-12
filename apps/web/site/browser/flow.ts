@@ -894,9 +894,9 @@ test('inspect a print without navigating or moving its gallery', async ({
   await expect(page.locator('#title')).toHaveJSProperty('inert', true);
   const viewport = page.viewportSize()!;
   const settled = Math.max(
-    original.width * 5,
-    viewport.width * 1.75,
-    (viewport.height * 1.75 * original.width) / original.height,
+    original.width * 4,
+    viewport.width * 1.4,
+    (viewport.height * 1.4 * original.width) / original.height,
   );
   await expect
     .poll(async () => (await photo.boundingBox())!.width)

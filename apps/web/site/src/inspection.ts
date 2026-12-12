@@ -134,7 +134,7 @@ export function inspection(
       y: bounds.y + bounds.height / 2,
     };
     const cover = Math.max(width / bounds.width, height / bounds.height);
-    magnify(anchor, Math.max(5, cover * 1.75));
+    magnify(anchor, Math.max(4, cover * 1.4));
   }
 
   const point = (event: MouseEvent) => ({ x: event.clientX, y: event.clientY });

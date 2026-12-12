@@ -49,7 +49,7 @@ Building the site needs neither a private package nor a license key.
 - Click or tap a print to open it. The back button, Escape and browser Back
   return to the same pan and zoom, even after visiting related photos.
 - Click a point in the main photograph or double-tap it on a phone to
-  inspect it at 5× fit, or 1.75× viewport cover if larger. Pinch or use the
+  inspect it at 4× fit, or 1.4× viewport cover if larger. Pinch or use the
   wheel to zoom at the pointer up to 16× fit, then drag to look around.
   A click or tap, `0` or Escape fits the same photo again.
   `+` and `-` adjust magnification; arrow keys pan while enlarged. At fit,
