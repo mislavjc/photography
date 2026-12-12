@@ -1,3 +1,4 @@
+import { spatialMove } from '@ui-sdk/core';
 import * as Effect from 'effect/Effect';
 import type { Photo } from './archive';
 import { neighbours } from './collection';
@@ -272,6 +273,7 @@ export function gallery(
     close(animate);
   }
   back.onclick = () => goBack(true);
+  const moveRelated = spatialMove();
   document.addEventListener(
     'keydown',
     (event) => {
@@ -279,9 +281,37 @@ export function gallery(
       if (
         !current ||
         returning ||
-        !['ArrowLeft', 'ArrowRight'].includes(event.key)
+        event.defaultPrevented ||
+        event.altKey ||
+        event.metaKey ||
+        event.ctrlKey
       )
         return;
+      const horizontal =
+        event.key === 'ArrowLeft' || event.key === 'ArrowRight';
+      const vertical = event.key === 'ArrowUp' || event.key === 'ArrowDown';
+      if (
+        event.target instanceof HTMLButtonElement &&
+        related.contains(event.target) &&
+        (event.key === 'Home' ||
+          event.key === 'End' ||
+          (phone.matches ? horizontal : vertical))
+      ) {
+        event.preventDefault();
+        const items = Array.from(related.querySelectorAll('button'))
+          .filter((el) => el.getClientRects().length)
+          .map((el) => ({ el, key: el.dataset.id!, props: el.dataset }));
+        const from = items.find(({ el }) => el === event.target);
+        if (!from) return;
+        const key = moveRelated(event, {
+          from,
+          items,
+          rtl: getComputedStyle(related).direction === 'rtl',
+        });
+        items.find((item) => item.key === key)?.el.focus();
+        return;
+      }
+      if (!horizontal) return;
       event.preventDefault();
       const index =
         photos.indexOf(current) + (event.key === 'ArrowLeft' ? -1 : 1);

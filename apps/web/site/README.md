@@ -32,6 +32,11 @@ public read-only data; no Cloudflare login is needed locally.
   to reset. Zoom ranges from 25% to 500%.
 - Click or tap a print to open it. The back button, Escape and browser Back
   return to the same pan and zoom, even after visiting related photos.
+- In detail, Left and Right step through the archive. Tab to Related photos
+  and use Up/Down in the column or Left/Right in the compact row to move
+  focus without opening a photo. Home/End reach the first/last visible
+  print. Enter or Space opens it. Vercel UI SDK's `spatialMove` from
+  `@ui-sdk/core` chooses the focus target from the visible buttons only.
 - The top-left navigation fades away after 2.4 seconds. Move to the corner,
   focus the About link with Tab or Home, or tap empty space to reveal it.
   It sits directly over the full-height canvas, with no header surface or clip.

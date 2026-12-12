@@ -189,6 +189,12 @@ export function field(
     apply(next);
     if (!frame) frame = requestAnimationFrame(draw);
   }
+  function jump(next: Camera) {
+    stop();
+    apply(next);
+    cancelAnimationFrame(frame);
+    draw();
+  }
   function stop() {
     const gliding = stopGlide();
     targetZoom = undefined;
@@ -278,13 +284,14 @@ export function field(
     viewport,
     {
       update: (from, to, factor) => schedule(move(camera, from, to, factor)),
+      pan: (x, y) => jump({ ...camera, x: camera.x + x, y: camera.y + y }),
       glide,
       wheel,
       stop,
       reset: () => {
         viewport.scrollTo(0, 0);
         lastX = lastY = 0;
-        schedule(home);
+        jump(home);
       },
     },
     signal,
@@ -327,13 +334,11 @@ export function field(
     reveal(photo: Photo) {
       const index = photos.indexOf(photo);
       const { x, y, w, h } = world.prints[index]!;
-      camera = {
+      jump({
         x: width / 2 - (x + w / 2) * camera.zoom,
         y: height / 2 - (y + h / 2) * camera.zoom,
         zoom: camera.zoom,
-      };
-      cancelAnimationFrame(frame);
-      draw();
+      });
       return mounted.get(index)!.button;
     },
   };

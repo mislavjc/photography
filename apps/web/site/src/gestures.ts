@@ -15,12 +15,14 @@ export function gestures(
   surface: HTMLElement,
   {
     update,
+    pan,
     reset,
     wheel,
     glide,
     stop,
   }: {
     update: (from: Point, to: Point, factor?: number) => void;
+    pan: (x: number, y: number) => void;
     reset: () => void;
     wheel: (anchor: Point, factor: number) => void;
     glide: (velocity: Point) => void;
@@ -226,16 +228,16 @@ export function gestures(
           wheel(center, 0.8);
           break;
         case 'ArrowUp':
-          update({ x: 0, y: 0 }, { x: 0, y: 100 });
+          pan(0, 100);
           break;
         case 'ArrowDown':
-          update({ x: 0, y: 0 }, { x: 0, y: -100 });
+          pan(0, -100);
           break;
         case 'ArrowLeft':
-          update({ x: 0, y: 0 }, { x: 100, y: 0 });
+          pan(100, 0);
           break;
         case 'ArrowRight':
-          update({ x: 0, y: 0 }, { x: -100, y: 0 });
+          pan(-100, 0);
           break;
         default:
           return;

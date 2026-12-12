@@ -61,6 +61,46 @@ test('pan, open, change photo and return to the same position', async ({
   expect(await position()).toEqual(before);
 });
 
+test('navigate visible related prints by keyboard and return focus to the original print', async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto('/');
+  const origin = page.locator('.print').first();
+  await origin.focus();
+  await page.keyboard.press('Enter');
+  const back = page.locator('#back');
+  await expect(back).toBeFocused();
+  const prints = page.locator('#related button:visible');
+  await expect(prints).toHaveCount(isMobile ? 3 : 4);
+  const next = isMobile ? 'ArrowRight' : 'ArrowDown';
+  const previous = isMobile ? 'ArrowLeft' : 'ArrowUp';
+  const detail = page.url();
+  await page.keyboard.press('Tab');
+  await expect(prints.first()).toBeFocused();
+  await page.keyboard.press(next);
+  await expect(prints.nth(1)).toBeFocused();
+  await page.keyboard.press(previous);
+  await expect(prints.first()).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(prints.last()).toBeFocused();
+  await page.keyboard.press(next);
+  await expect(prints.last()).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(prints.first()).toBeFocused();
+  await page.keyboard.press(previous);
+  await expect(prints.first()).toBeFocused();
+  await page.keyboard.press(next);
+  await expect(page).toHaveURL(detail);
+  const selected = await prints.nth(1).getAttribute('data-id');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(`/photo/${selected}`);
+  await expect(back).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(origin).toBeFocused();
+  await expect(page).toHaveURL('/');
+});
+
 test('legacy URLs, keyboard, reduced motion and missing GPS', async ({
   page,
 }) => {

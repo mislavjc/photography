@@ -150,6 +150,9 @@ importers:
       '@t3-oss/env-nextjs':
         specifier: ^0.13.11
         version: 0.13.11(typescript@5.9.3)(zod@4.4.3)
+      '@ui-sdk/core':
+        specifier: 0.1.0-beta.25
+        version: 0.1.0-beta.25
       agentation:
         specifier: ^2.3.3
         version: 2.3.3(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
@@ -4939,6 +4942,12 @@ packages:
         integrity: sha512-QVLZu3ZPQEE+HICQyAMZ2yLQhxf0meY/wx6Hx14YcTNj13JB3qHlX3lJ02L3fLGHgERRH71kvYDwiXIguT3AjQ==,
       }
     engines: { node: ^18.18.0 || ^20.9.0 || >=21.1.0 }
+
+  '@ui-sdk/core@0.1.0-beta.25':
+    resolution:
+      {
+        integrity: sha512-hKF2mFYdD+nzW8j6M38wXeLPWz/EP1D3DsoXN0XEjnRxTXNgTJvoAiL+MOl7xoqMPqMGQAeKx2shNeRB0xh7yg==,
+      }
 
   '@unrs/resolver-binding-android-arm-eabi@1.12.2':
     resolution:
@@ -13989,6 +13998,8 @@ snapshots:
     dependencies:
       '@typescript-eslint/types': 8.61.0
       eslint-visitor-keys: 5.0.1
+
+  '@ui-sdk/core@0.1.0-beta.25': {}
 
   '@unrs/resolver-binding-android-arm-eabi@1.12.2':
     optional: true
