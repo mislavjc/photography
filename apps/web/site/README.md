@@ -99,6 +99,10 @@ It swaps in real images after decode, and terrain after the entire tile crop
 renders. A failed request leaves its preview visible. Unavailable hashes get
 a neutral fallback. No GPS means no map. The six curated About photographs
 include their manifest hashes so they don't have to wait for the archive API.
+The camera strip uses local 160px WebPs. When the selection in `app/cameras.ts`
+changes, run `pnpm --filter @repo/cli exec tsx scripts/generate-camera-samples.ts`
+and commit the matching `apps/web/public/cameras/` files. The script checks
+decoded pixels after removing EXIF and XMP. Retire unused samples manually.
 
 The archive uses the same validated five-minute manifest cache as the API to
 render its first row as real links. The first two small WebPs and the initial

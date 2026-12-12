@@ -601,6 +601,7 @@ test('photos and terrain start with the right ThumbHash and survive failures', a
   for (const path of [
     '**/api/terrain/**',
     'https://r2.photos.mislavjc.com/variants/**',
+    '**/cameras/*.webp',
   ]) {
     await page.route(path, async (route) => {
       await pending;
@@ -643,6 +644,10 @@ test('photos and terrain start with the right ThumbHash and survive failures', a
   const examples = page.locator('.examples > div');
   await expect(examples).toHaveCount(6);
   for (const example of await examples.all()) {
+    await expect(example.locator('img')).toHaveAttribute(
+      'src',
+      /^\/cameras\/.*\.webp$/,
+    );
     await expect(example).toHaveCSS('background-image', /data:image\/png/);
     await expect(example.locator('img')).toHaveCSS('opacity', '0');
   }

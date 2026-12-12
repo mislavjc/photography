@@ -1,6 +1,6 @@
 import { imageUrl } from '../site/src/image';
 
-function withoutMetadata(bytes: Buffer) {
+export function withoutMetadata(bytes: Buffer) {
   if (bytes.toString('ascii', 8, 16) !== 'WEBPVP8X') return bytes;
   const chunks = [bytes.subarray(0, 12)];
   for (let offset = 12; offset < bytes.length; ) {

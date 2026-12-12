@@ -144,7 +144,7 @@ export function field(
           Math.ceil(photos.length / columns),
           Math.ceil((height - y) / cell) + overscan,
         );
-    const key = `${x0}:${x1}:${y0}:${y1}`;
+    const key = `${overscan}:${x0}:${x1}:${y0}:${y1}`;
     if (region === key) return;
     region = key;
     const overview = rasterScale < 1;
@@ -163,6 +163,10 @@ export function field(
         const index = row * columns + col;
         const photo = photos[index];
         if (!photo || mounted.has(index)) continue;
+        if (!overscan && !small) {
+          const rect = world.prints[index]!;
+          if (rect.x >= width || rect.y >= height) continue;
+        }
         if (overview && !small && !retained.has(index) && ++fresh > 8) {
           const rect = world.prints[index]!;
           if (

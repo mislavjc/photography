@@ -22,7 +22,8 @@ export async function documentResponse(
         <meta name="theme-color" content="#ffffff" />
         <title>${title}</title>
         <link rel="icon" href="/icon.png" />
-        <link rel="preconnect" href="https://r2.photos.mislavjc.com" />
+        ${!about &&
+        html`<link rel="preconnect" href="https://r2.photos.mislavjc.com" />`}
         <style>
           ${raw(css)}
         </style>
