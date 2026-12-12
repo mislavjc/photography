@@ -6,7 +6,8 @@ export default defineConfig({
   testDir: './browser',
   testMatch: '**/flow.ts',
   webServer: {
-    command: 'vp build && vp preview --host 127.0.0.1 --port 3186 --strictPort',
+    command:
+      'cd .. && pnpm run build && pnpm exec next start --hostname 127.0.0.1 --port 3186',
     url: baseURL,
   },
   use: {

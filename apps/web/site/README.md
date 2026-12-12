@@ -1,8 +1,12 @@
 # Photography v2
 
-This app runs on one Cloudflare Worker. Vite+ builds the browser entry
-(`src/main.ts`) and the Worker (`src/worker.ts`) together. Cloudflare sends
-`/api/*` to the Worker first and serves matching static files through `ASSETS`.
+The Next.js App Router serves the archive and direct photo links. `app/page.tsx`
+renders the shell and preloads `/api/photos`. The client component mounts the
+camera once. It uses the native History API for photo navigation, so moving the
+camera and opening a print require neither a React state update per frame nor
+another page request. Next route handlers call the Effect services in
+`site/src/worker.ts`. OpenNext packages the same app for Cloudflare Workers.
+Vite+ is only used for tooling, not as a second site.
 
 ## Run locally
 
@@ -14,9 +18,8 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open the URL Vite prints (usually `http://localhost:3000`). The Cloudflare
-plugin runs the Worker locally on the same port. You don't need a Cloudflare
-account or the Next.js dev server.
+Open the URL Next prints (usually `http://localhost:3000`). The archive uses
+public read-only data; no Cloudflare login is needed locally.
 
 ## Navigate All photos
 
@@ -30,11 +33,15 @@ account or the Next.js dev server.
 
 Browsers do not reliably report the device behind a wheel event. The site
 treats smooth, two-axis streams as pan and coarse vertical ticks as zoom.
-Ctrl-wheel explicitly zooms. The field keeps fixed print coordinates and
+Ctrl-wheel explicitly zooms. Motion's spring smooths stepped wheel input.
+Only a one-finger flick glides after release. A new contact interrupts it;
+trackpad momentum, pinching and mouse drags stay direct. Reduced motion skips
+both spring and glide. The field keeps fixed print coordinates and
 transforms a single layer each frame. For large archives it mounts the visible
 cells plus one cell of overscan and retains up to 64 small prints. It allows
 18 concurrent loads for thumbnails up to 240px wide, reducing the limit to
-six for larger images. During a zoom it waits for 120ms of quiet before
+six for larger images and five while moving through a dense overview.
+During a zoom it waits for 120ms of quiet before
 upgrading to the sharper WebP size. The layer rasterizes at power-of-two
 intervals: CSS `zoom` changes the paint resolution and the inverse `scale`
 keeps the same world coordinates. This avoids painting a full-size layer for
@@ -44,32 +51,39 @@ hundreds of tiny prints at 25%.
 
 Run these commands from `apps/web`:
 
-| Command            | What it does                                                                                                |
-| ------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `pnpm check`       | Checks formatting, lint rules and types with Vite+.                                                         |
-| `pnpm format`      | Rewrites files with the formatter.                                                                          |
-| `pnpm lint`        | Runs type-aware lint rules.                                                                                 |
-| `pnpm typecheck`   | Runs TypeScript against the client, Worker and tooling projects.                                            |
-| `pnpm test`        | Runs the V2 tests once in Node.                                                                             |
-| `pnpm test:e2e`    | Builds and checks the desktop and touch flows in Chromium. Set `CHROMIUM_PATH` to use an installed browser. |
-| `pnpm build`       | Writes static files to `dist/client` and the Worker to `dist/worker`.                                       |
-| `pnpm preview`     | Serves the last build locally.                                                                              |
-| `pnpm infra:check` | Builds and runs Wrangler's local `--dry-run` against that output.                                           |
+| Command             | What it does                                                                                                |
+| ------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `pnpm check`        | Checks formatting, lint rules and types with Vite+.                                                         |
+| `pnpm format`       | Rewrites files with the formatter.                                                                          |
+| `pnpm lint`         | Runs type-aware lint rules.                                                                                 |
+| `pnpm typecheck`    | Runs TypeScript against the client, Worker and tooling projects.                                            |
+| `pnpm test`         | Runs the V2 tests once in Node.                                                                             |
+| `pnpm test:e2e`     | Builds and checks the desktop and touch flows in Chromium. Set `CHROMIUM_PATH` to use an installed browser. |
+| `pnpm build`        | Runs `next build`. Use `pnpm start` for the production Next server.                                         |
+| `pnpm build:worker` | Builds Next in standalone mode and packages the result under `.open-next`.                                  |
+| `pnpm preview`      | Builds and previews the OpenNext Worker locally.                                                            |
+| `pnpm infra:check`  | Builds the Worker and runs Wrangler's local `--dry-run`.                                                    |
 
 Name Worker tests `site/src/**/*.spec.ts` and import helpers from `vite-plus/test`.
 The root test command uses a different Vitest version and picks up `*.test.ts`.
 
 ## Infrastructure
 
-`wrangler.json` defines the Worker name, compatibility date and asset routing.
+In `apps/web`, `wrangler.json` defines the Worker name, compatibility date,
+static assets and self binding. The OpenNext build uses `--noMinify`: its
+extra minification pass can coerce Effect symbol keys to strings at module
+initialization. Next still optimizes the client bundle. Always smoke-test a
+real `/api/photos` request on the local Worker, not just a dry-run.
 `alchemy.run.ts` uses those settings to publish the same build that
 `pnpm infra:check` inspects. The dry run checks the bundle and bindings without
 running Alchemy or uploading anything. It doesn't check account permissions.
 
 Only run `pnpm infra:deploy` from `apps/web` when you intend to publish to
 Cloudflare. It requires Bun, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`
-and `ALCHEMY_PASSWORD`. Keep credentials out of git and retain the local
-`.alchemy/` state for future updates. The `photography-v2` stack manages one
+and `ALCHEMY_PASSWORD`. Keep credentials out of git. Recover the previous
+state and password before reusing a stack: the entry moved from `apps/web/site`
+to `apps/web`, so check for state in the previous `.alchemy/` directory.
+The `photography-v2` stack manages one
 Worker on `workers.dev`. It doesn't adopt the existing bucket, KV namespace or
 search Worker. The repo root's infrastructure commands manage those separately.
 
@@ -92,6 +106,6 @@ search Worker. The repo root's infrastructure commands manage those separately.
   The new manifest cache refreshes on a five-minute TTL instead. Keep the CLI,
   R2, search infrastructure and current domain unchanged until the release plan
   covers this and the route gaps above.
-- The previous Next.js sources remain in `apps/web/app`, `components` and `lib`.
-  The previous navigation suite is available with `pnpm test:e2e:next`. The default
-  dev, preview, start and build commands use only the new site.
+- Previous route sources remain under `apps/web/legacy`, with their shared
+  `components` and `lib`. The old navigation suite (`pnpm test:e2e:next`) targets
+  that former experience, not V2. Only `apps/web/app` defines active routes.

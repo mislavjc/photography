@@ -1,4 +1,4 @@
-import { Effect } from 'effect';
+import * as Effect from 'effect/Effect';
 import type { Photo } from './archive';
 import { neighbours } from './collection';
 import { field } from './field';
@@ -11,17 +11,6 @@ export interface Media {
   ) => Effect.Effect<HTMLCanvasElement | HTMLImageElement, unknown>;
 }
 
-const canvas = document.querySelector<HTMLElement>('#canvas')!;
-const detail = document.querySelector<HTMLElement>('#detail')!;
-const title = document.querySelector<HTMLElement>('#title')!;
-const frame = document.querySelector<HTMLElement>('#frame')!;
-const map = document.querySelector<HTMLElement>('#map')!;
-const related = document.querySelector<HTMLElement>('#related')!;
-const engraving = document.querySelector<HTMLElement>('#scales')!;
-const back = document.querySelector<HTMLButtonElement>('#back')!;
-const phone = matchMedia('(max-width: 800px), (max-height: 570px)');
-const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-
 function describe(photo: Photo) {
   return [photo.place, photo.date.slice(0, 16).replace('T', ' ')]
     .filter(Boolean)
@@ -29,7 +18,7 @@ function describe(photo: Photo) {
 }
 
 function fit(image: HTMLImageElement, photo: Photo) {
-  const { width, height } = frame.getBoundingClientRect();
+  const { width, height } = image.parentElement!.getBoundingClientRect();
   const scale = Math.min(width / photo.w, height / photo.h);
   image.style.width = `${photo.w * scale}px`;
   image.style.height = `${photo.h * scale}px`;
@@ -46,6 +35,19 @@ export function gallery(
   media: Media,
   routes = false,
 ) {
+  const canvas = document.querySelector<HTMLElement>('#canvas')!;
+  const detail = document.querySelector<HTMLElement>('#detail')!;
+  const title = document.querySelector<HTMLElement>('#title')!;
+  const frame = document.querySelector<HTMLElement>('#frame')!;
+  const map = document.querySelector<HTMLElement>('#map')!;
+  const related = document.querySelector<HTMLElement>('#related')!;
+  const engraving = document.querySelector<HTMLElement>('#scales')!;
+  const back = document.querySelector<HTMLButtonElement>('#back')!;
+  const phone = matchMedia('(max-width: 800px), (max-height: 570px)');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+
+  const controller = new AbortController();
+  const { signal } = controller;
   let origin: HTMLButtonElement;
   let current: Photo | undefined;
   let cancelTerrain: (() => void) | undefined;
@@ -80,6 +82,7 @@ export function gallery(
     photos,
     (photo) => print(photo, false),
     media.image,
+    signal,
   );
   function instruments(photo: Photo) {
     engraving.innerHTML = scales(photo, phone.matches);
@@ -119,6 +122,7 @@ export function gallery(
     }
   }
   function open(photo: Photo, source: HTMLButtonElement, animate: boolean) {
+    surface.stop();
     returning?.();
     const switching = current !== undefined;
     const thumbnail = source.querySelector('img')!;
@@ -247,28 +251,36 @@ export function gallery(
     close(animate);
   }
   back.onclick = (event) => goBack(event.detail > 0);
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') goBack(false);
-    if (
-      !current ||
-      returning ||
-      !['ArrowLeft', 'ArrowRight'].includes(event.key)
-    )
-      return;
-    event.preventDefault();
-    const index =
-      photos.indexOf(current) + (event.key === 'ArrowLeft' ? -1 : 1);
-    const next = photos[index];
-    if (!next) return;
-    if (routes) history.replaceState(history.state, '', `/photo/${next.id}`);
-    open(next, surface.button(next) ?? print(next, false), false);
-  });
-  window.addEventListener('resize', () => {
-    if (current && !returning) {
-      fit(frame.querySelector('img')!, current);
-      engraving.innerHTML = scales(current, phone.matches);
-    }
-  });
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key === 'Escape') goBack(false);
+      if (
+        !current ||
+        returning ||
+        !['ArrowLeft', 'ArrowRight'].includes(event.key)
+      )
+        return;
+      event.preventDefault();
+      const index =
+        photos.indexOf(current) + (event.key === 'ArrowLeft' ? -1 : 1);
+      const next = photos[index];
+      if (!next) return;
+      if (routes) history.replaceState(history.state, '', `/photo/${next.id}`);
+      open(next, surface.button(next) ?? print(next, false), false);
+    },
+    { signal },
+  );
+  window.addEventListener(
+    'resize',
+    () => {
+      if (current && !returning) {
+        fit(frame.querySelector('img')!, current);
+        engraving.innerHTML = scales(current, phone.matches);
+      }
+    },
+    { signal },
+  );
   if (routes) {
     history.scrollRestoration = 'manual';
     const route = () => {
@@ -290,7 +302,14 @@ export function gallery(
       history.replaceState(history.state, '', `/photo/${selected.id}`);
       open(selected, button, false);
     };
-    window.addEventListener('popstate', route);
+    window.addEventListener('popstate', route, { signal });
     route();
   }
+  return () => {
+    controller.abort();
+    cancelTerrain?.();
+    returning?.();
+    back.onclick = null;
+    canvas.querySelector('#prints')!.replaceChildren();
+  };
 }

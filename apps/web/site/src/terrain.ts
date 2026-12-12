@@ -1,4 +1,5 @@
-import { Data, Effect } from 'effect';
+import * as Data from 'effect/Data';
+import * as Effect from 'effect/Effect';
 
 export class TerrainError extends Data.TaggedError('TerrainError')<{
   cause: unknown;

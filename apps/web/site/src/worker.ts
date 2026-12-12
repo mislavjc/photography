@@ -73,38 +73,49 @@ function error(status: number, message: string) {
   );
 }
 
+export async function respond(
+  request: Request,
+  ctx: Context,
+): Promise<Response> {
+  const { origin, pathname } = new URL(request.url);
+  if (request.method !== 'GET') {
+    const response = error(405, 'Method not allowed');
+    response.headers.set('Allow', 'GET');
+    return response;
+  }
+  const data = pathname === '/api/photos' ? photos : tile(pathname);
+  if (!data) return error(404, 'Not found');
+
+  const key = origin + pathname;
+  const cache =
+    typeof caches === 'undefined'
+      ? null
+      : await caches.open('archive-v1').catch(() => null);
+  const hit = await cache?.match(key).catch(() => undefined);
+  if (hit) return hit;
+
+  const response = await Effect.runPromise(
+    Effect.match(data, {
+      onFailure: (failure) =>
+        error(
+          502,
+          failure._tag === 'InvalidManifest'
+            ? 'Invalid manifest'
+            : 'Upstream unavailable',
+        ),
+      onSuccess: (response) => response,
+    }),
+  );
+  if (cache && response.ok) {
+    ctx.waitUntil(cache.put(key, response.clone()).catch(() => undefined));
+  }
+  return response;
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: Context): Promise<Response> {
-    const { origin, pathname } = new URL(request.url);
-    if (!pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
-    if (request.method !== 'GET') {
-      const response = error(405, 'Method not allowed');
-      response.headers.set('Allow', 'GET');
-      return response;
-    }
-    const data = pathname === '/api/photos' ? photos : tile(pathname);
-    if (!data) return error(404, 'Not found');
-
-    const key = origin + pathname;
-    const cache = await caches.open('archive-v1').catch(() => null);
-    const hit = await cache?.match(key).catch(() => undefined);
-    if (hit) return hit;
-
-    const response = await Effect.runPromise(
-      Effect.match(data, {
-        onFailure: (failure) =>
-          error(
-            502,
-            failure._tag === 'InvalidManifest'
-              ? 'Invalid manifest'
-              : 'Upstream unavailable',
-          ),
-        onSuccess: (response) => response,
-      }),
-    );
-    if (cache && response.ok) {
-      ctx.waitUntil(cache.put(key, response.clone()).catch(() => undefined));
-    }
-    return response;
+    if (!new URL(request.url).pathname.startsWith('/api/'))
+      return env.ASSETS.fetch(request);
+    return respond(request, ctx);
   },
 };

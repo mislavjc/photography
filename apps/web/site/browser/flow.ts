@@ -131,6 +131,11 @@ test('move a large field, zoom at a print and restore the exact view', async ({
     await expect.poll(pose).toBe(home);
     await page.mouse.move(x, y);
     await page.mouse.wheel(0, -100);
+    await expect
+      .poll(
+        async () => (await prints.nth(1).boundingBox())!.width / bounds.width,
+      )
+      .toBeCloseTo(Math.exp(0.2), 4);
   }
   await expect.poll(pose).not.toBe(home);
   await expect(page.locator('#detail')).toBeHidden();
@@ -153,4 +158,71 @@ test('move a large field, zoom at a print and restore the exact view', async ({
   await expect.poll(pose).toContain('scale(1.25)');
   await page.keyboard.press('-');
   await expect.poll(pose).toBe(home);
+});
+
+test('a new contact interrupts settling, and reduced motion skips it', async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto('/');
+  await page.locator('.print').first().waitFor();
+  const layer = page.locator('#prints');
+  const samples = () =>
+    layer.evaluate((el) => {
+      const matrix = new DOMMatrix(el.style.transform);
+      return [matrix.e, matrix.f, matrix.a];
+    });
+  const input = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x?: number) =>
+    input.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: x === undefined ? [] : [{ x, y: 340 }],
+    });
+  const flick = async () => {
+    await touch('touchStart', 300);
+    await touch('touchMove', 250);
+    await touch('touchMove', 200);
+    await touch('touchEnd');
+  };
+  if (isMobile) {
+    await flick();
+    await expect.poll(async () => (await samples())[0]).toBeLessThan(-100);
+    await touch('touchStart', 185);
+  } else {
+    await page.mouse.move(620, 380);
+    await page.mouse.wheel(0, -100);
+    await page.waitForFunction(() => {
+      const matrix = new DOMMatrix(
+        document.querySelector<HTMLElement>('#prints')!.style.transform,
+      );
+      return matrix.a > 1 && matrix.a < Math.exp(0.2);
+    });
+    await page.mouse.down();
+  }
+  const interrupted = await samples();
+  await page.waitForTimeout(270);
+  expect(await samples()).toEqual(interrupted);
+  if (isMobile) {
+    await touch('touchMove', 170);
+    await touch('touchEnd');
+  } else {
+    await page.mouse.move(590, 380);
+    await page.mouse.up();
+  }
+  await expect(page.locator('#detail')).toBeHidden();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.keyboard.press('0');
+  await expect.poll(samples).toEqual([0, 0, 1]);
+  if (isMobile) {
+    await flick();
+    await expect.poll(samples).toEqual([-100, 0, 1]);
+  } else {
+    await page.mouse.wheel(0, -100);
+    await expect
+      .poll(async () => (await samples())[2])
+      .toBeCloseTo(Math.exp(0.2), 4);
+  }
+  const final = await samples();
+  await page.waitForTimeout(270);
+  expect(await samples()).toEqual(final);
 });

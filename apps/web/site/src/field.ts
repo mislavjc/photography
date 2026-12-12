@@ -1,5 +1,6 @@
+import { inertia, spring } from 'motion';
 import type { Photo } from './archive';
-import { home, move, type Camera } from './camera';
+import { home, move, type Camera, type Point } from './camera';
 import { layout } from './collection';
 import { gestures } from './gestures';
 
@@ -14,6 +15,7 @@ export function field(
   photos: readonly Photo[],
   create: (photo: Photo) => HTMLButtonElement,
   url: (photo: Photo, width: number) => string,
+  signal: AbortSignal,
 ) {
   const layer = viewport.querySelector<HTMLElement>('#prints')!;
   const world = layout(photos, viewport.clientWidth);
@@ -30,6 +32,10 @@ export function field(
   let scaleTimer = 0;
   let resolution = targetWidth();
   let rasterScale = 1;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let tick: ((elapsed: number) => Camera) | undefined;
+  let target: Camera | undefined;
+  let started = 0;
 
   function targetWidth() {
     const size = side * camera.zoom * devicePixelRatio;
@@ -52,8 +58,10 @@ export function field(
     pump();
   }
   function pump() {
+    if (signal.aborted) return;
     const requested = Math.min(resolution, targetWidth());
-    const limit = requested <= 240 ? 18 : 6;
+    const movingOverview = scaleTimer && camera.zoom <= 0.5;
+    const limit = movingOverview ? 5 : requested <= 240 ? 18 : 6;
     while (active < limit && pending.size) {
       const index = pending.values().next().value!;
       pending.delete(index);
@@ -95,8 +103,9 @@ export function field(
     if (print.width !== resolution) pending.add(index);
   }
 
-  function draw() {
-    frame = 0;
+  function draw(now = performance.now()) {
+    if (tick) apply(tick(now - started));
+    frame = tick ? requestAnimationFrame(draw) : 0;
     const { x, y, zoom } = camera;
     if (zoom < rasterScale * 0.65 || zoom > rasterScale * 1.6) {
       rasterScale = 2 ** Math.round(Math.log2(zoom));
@@ -135,7 +144,7 @@ export function field(
     }
     prioritize();
   }
-  function schedule(next: Camera) {
+  function apply(next: Camera) {
     const { zoom } = next;
     const marginX = Math.max(width / 2, width * (1 - zoom));
     const marginY = Math.max(height / 2, height * (1 - zoom));
@@ -150,8 +159,7 @@ export function field(
       ),
       zoom,
     };
-    if (!frame) frame = requestAnimationFrame(draw);
-    if (scaleTimer || resolution !== targetWidth()) {
+    if (scaleTimer || zoom <= 0.5 || resolution !== targetWidth()) {
       clearTimeout(scaleTimer);
       scaleTimer = window.setTimeout(() => {
         scaleTimer = 0;
@@ -163,36 +171,116 @@ export function field(
       }, 120);
     }
   }
+  function schedule(next: Camera) {
+    stop();
+    apply(next);
+    if (!frame) frame = requestAnimationFrame(draw);
+  }
+  function stop() {
+    target = undefined;
+    tick = undefined;
+  }
+  function animate(sample: (elapsed: number) => Camera) {
+    started = performance.now();
+    tick = sample;
+    if (!frame) frame = requestAnimationFrame(draw);
+  }
+  function wheel(anchor: Point, factor: number) {
+    const from = camera;
+    const to = move(target ?? from, anchor, anchor, factor);
+    if (reduced.matches) return schedule(to);
+    target = to;
+    const zoom = spring({
+      keyframes: [0, 1],
+      stiffness: 1600,
+      damping: 80,
+      restDelta: 0.002,
+      restSpeed: 0.08,
+    });
+    animate((elapsed) => {
+      const { value, done } = zoom.next(Math.max(0, elapsed) + 8);
+      if (done) {
+        stop();
+        return to;
+      }
+      return {
+        x: from.x + (to.x - from.x) * value,
+        y: from.y + (to.y - from.y) * value,
+        zoom: from.zoom + (to.zoom - from.zoom) * value,
+      };
+    });
+  }
+  function glide(velocity: Point) {
+    const speed = Math.hypot(velocity.x, velocity.y);
+    if (speed < 150 || reduced.matches) return;
+    const from = camera;
+    const coast = inertia({
+      keyframes: [0],
+      velocity: Math.min(2600, speed),
+      power: 0.115,
+      timeConstant: 115,
+      restDelta: 0.8,
+    });
+    animate((elapsed) => {
+      const { value, done } = coast.next(Math.max(0, elapsed));
+      if (done) stop();
+      return {
+        x: from.x + (velocity.x * value) / speed,
+        y: from.y + (velocity.y * value) / speed,
+        zoom: from.zoom,
+      };
+    });
+  }
   let lastX = 0,
     lastY = 0;
-  viewport.addEventListener('scroll', () => {
-    const { scrollLeft, scrollTop } = viewport;
-    schedule({
-      ...camera,
-      x: camera.x + lastX - scrollLeft,
-      y: camera.y + lastY - scrollTop,
-    });
-    lastX = scrollLeft;
-    lastY = scrollTop;
-  });
+  viewport.addEventListener(
+    'scroll',
+    () => {
+      const { scrollLeft, scrollTop } = viewport;
+      schedule({
+        ...camera,
+        x: camera.x + lastX - scrollLeft,
+        y: camera.y + lastY - scrollTop,
+      });
+      lastX = scrollLeft;
+      lastY = scrollTop;
+    },
+    { signal },
+  );
   gestures(
     viewport,
-    (from, to, factor) => schedule(move(camera, from, to, factor)),
-    () => {
-      viewport.scrollTo(0, 0);
-      lastX = lastY = 0;
-      schedule(home);
+    {
+      update: (from, to, factor) => schedule(move(camera, from, to, factor)),
+      glide,
+      wheel,
+      stop,
+      reset: () => {
+        viewport.scrollTo(0, 0);
+        lastX = lastY = 0;
+        schedule(home);
+      },
     },
+    signal,
   );
-  window.addEventListener('resize', () => {
-    width = viewport.clientWidth;
-    height = viewport.clientHeight;
-    schedule(camera);
+  window.addEventListener(
+    'resize',
+    () => {
+      width = viewport.clientWidth;
+      height = viewport.clientHeight;
+      schedule(camera);
+    },
+    { signal },
+  );
+  reduced.addEventListener('change', stop, { signal });
+  signal.addEventListener('abort', () => {
+    cancelAnimationFrame(frame);
+    clearTimeout(scaleTimer);
   });
   layer.style.width = `${world.width}px`;
   layer.style.height = `${world.height}px`;
   draw();
   return {
+    stop,
     button(photo: Photo) {
       return mounted.get(photos.indexOf(photo))?.button;
     },

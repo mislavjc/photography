@@ -1,12 +1,13 @@
 # Photos
 
-A personal photo archive built with Effect, Vite+ and Cloudflare Workers.
+A personal photo archive built with Next.js, Effect and Motion. OpenNext
+packages it for Cloudflare Workers. Vite+ runs the canvas checks and tests.
 Drag or scroll the canvas, choose a print and follow related frames. **← All photos**
 returns to the same spot. The photos and manifest come from the existing read-only
 R2 public origin.
 
 The web package now runs [Photography v2](apps/web/site/README.md) by default.
-The previous Next.js source and tests are retained for migration checks, not served
+The previous archive routes and tests are retained for migration checks, not served
 alongside the new site. This changes the repository entry point, not the live domain.
 
 ## Previous site
@@ -17,7 +18,8 @@ alongside the new site. This changes the repository entry point, not the live do
 
 ```
 apps/
-  web/site/         # Main photo archive (client, Worker, Alchemy)
+  web/app/          # Next.js archive and API routes
+  web/site/         # Camera, gallery, Effect services and Vite+ tests
   cli/              # Photo processing CLI (descriptions, embeddings, colors)
   search-worker/    # Cloudflare Worker for semantic search API
 packages/
@@ -46,7 +48,7 @@ pnpm typecheck
 
 ## Environment Variables
 
-The main site needs no local credentials. For the previous Next.js app only:
+The main site needs no local credentials. For the previous archive only:
 
 ```bash
 cp apps/web/.env.example apps/web/.env.local
