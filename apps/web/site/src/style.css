@@ -406,11 +406,59 @@ a {
   width: 100%;
   height: 100%;
   z-index: 1;
+  cursor: default;
 }
 #frame img {
   position: absolute;
   inset: 0;
+  transform: translateZ(0);
   transform-origin: 0 0;
+  cursor: zoom-in;
+  touch-action: pan-y;
+}
+#frame::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: white;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+}
+#detail.inspecting {
+  overflow: hidden;
+}
+#detail.inspecting #frame,
+#detail.inspecting #frame img {
+  cursor: zoom-out;
+  touch-action: none;
+}
+#detail.inspecting #frame::before {
+  pointer-events: auto;
+}
+#detail.inspecting:not(.fitting) #frame::before {
+  opacity: 1;
+}
+#title:has(~ #detail.inspecting:not(.fitting)) {
+  opacity: 0;
+}
+#detail.fitting #frame::before,
+#title:has(~ #detail.fitting) {
+  transition: opacity 180ms ease-out 60ms;
+}
+#detail.inspecting:not(.fitting) #frame:focus-visible {
+  outline-color: transparent;
+}
+#detail.fitting #frame:focus-visible {
+  transition: outline-color 150ms ease-out 130ms;
+}
+#detail.inspecting #frame:focus-visible::before {
+  outline: 1px solid #111;
+  outline-offset: -4px;
+}
+#detail.inspecting #frame.dragging,
+#detail.inspecting #frame.dragging img {
+  cursor: grabbing;
 }
 #cover #frame img {
   margin: auto;
@@ -483,10 +531,10 @@ a {
   #title a:hover {
     opacity: 1;
   }
-  button img {
+  button:not(#frame) img {
     transition: opacity 130ms ease-out;
   }
-  button:hover img,
+  button:not(#frame):hover img,
   #back:hover,
   #back:hover + h1 {
     opacity: 0.78;
@@ -546,6 +594,10 @@ a {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  #frame::before,
+  #detail.fitting #frame:focus-visible,
+  #detail.fitting #frame::before,
+  #title:has(~ #detail.fitting),
   #title,
   #back,
   #title h1 span,
