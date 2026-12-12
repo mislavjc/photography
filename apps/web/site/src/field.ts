@@ -85,9 +85,7 @@ export function field(
         });
     }
   }
-  function mount(index: number) {
-    const photo = photos[index];
-    if (!photo || mounted.has(index)) return;
+  function mount(index: number, photo: Photo) {
     let print = retained.get(index);
     if (print) retained.delete(index);
     else {
@@ -142,6 +140,7 @@ export function field(
     const key = `${x0}:${x1}:${y0}:${y1}`;
     if (region === key) return;
     region = key;
+    const overview = rasterScale < 1;
     for (const [index, print] of mounted) {
       const col = index % columns,
         row = Math.floor(index / columns);
@@ -149,12 +148,32 @@ export function field(
       mounted.delete(index);
       pending.delete(index);
       print.button.remove();
-      if (print.width <= 320) retained.set(index, print);
+      if (print.width <= (overview ? 160 : 320)) retained.set(index, print);
     }
-    while (retained.size > 64) retained.delete(retained.keys().next().value!);
+    let fresh = 0;
     for (let row = y0; row < y1; row++) {
-      for (let col = x0; col < x1; col++) mount(row * columns + col);
+      for (let col = x0; col < x1; col++) {
+        const index = row * columns + col;
+        const photo = photos[index];
+        if (!photo || mounted.has(index)) continue;
+        if (overview && !small && !retained.has(index) && ++fresh > 8) {
+          const rect = world.prints[index]!;
+          if (
+            x + (rect.x + rect.w) * zoom < 0 ||
+            y + (rect.y + rect.h) * zoom < 0 ||
+            x + rect.x * zoom > width ||
+            y + rect.y * zoom > height
+          ) {
+            region = '';
+            continue;
+          }
+        }
+        mount(index, photo);
+      }
     }
+    if (!region && !frame) frame = requestAnimationFrame(draw);
+    const keep = overview ? 512 : 64;
+    while (retained.size > keep) retained.delete(retained.keys().next().value!);
     prioritize();
   }
   function apply(next: Camera) {

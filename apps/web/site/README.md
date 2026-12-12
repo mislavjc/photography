@@ -74,7 +74,9 @@ the field projection when a related print isn't mounted.
 
 The field keeps fixed print coordinates and
 transforms a single layer each frame. For large archives it mounts the visible
-cells plus one cell of overscan and retains up to 64 small prints. It allows
+prints immediately plus one cell of overscan. When zoomed out, it spreads
+new offscreen work across frames after the first eight fresh prints and
+retains up to 512 small prints for reversals, versus 64 at normal scale. It allows
 18 concurrent loads for thumbnails up to 240px wide, reducing the limit to
 six for larger images and five while moving through a dense overview.
 During a zoom it waits for 120ms of quiet before
