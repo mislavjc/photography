@@ -878,6 +878,93 @@ test('cold search warms only on intent, retries the latest phrase and stops on E
   await expect(first).toHaveAttribute('data-id', photos[0]!.id);
 });
 
+test('a slow placement still returns the latest photos within one wake', async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.goto('/');
+  const first = page.locator('.print').first();
+  await first.waitFor();
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+  await page.locator('#search').evaluate((el, id) => {
+    el.dataset.prewarm = '1';
+    const start = performance.now();
+    const sent: string[] = [];
+    window.fetch = async (_, init) => {
+      const { query, warm } = JSON.parse(init!.body as string);
+      const wait = new Headers(init!.headers).get('Prefer');
+      sent.push(warm ? 'open' : (wait ?? query));
+      el.dataset.sent = JSON.stringify(sent);
+      if (warm) throw new Error('Missed readiness notification');
+      if (query === 'limit')
+        return Response.json({ limit: 'daily' }, { status: 429 });
+      if (performance.now() - start < 35_200) {
+        if (wait) await new Promise((resolve) => setTimeout(resolve, 2_000));
+        return new Response(null, { status: 202 });
+      }
+      return Response.json({ ids: [id], previews: [] });
+    };
+  }, photos[7]!.id);
+  await page.keyboard.press('Control+k');
+  const input = page.getByRole('searchbox');
+  const status = page.locator('#search [role=status]');
+  await input.fill('tra');
+  await page.clock.runFor(1_000);
+  await input.fill('tram');
+  await page.clock.runFor(32_600);
+  await expect(status).toHaveText('Still starting…');
+  await expect(first).toHaveAttribute('data-id', photos[0]!.id);
+  await page.clock.runFor(6_000);
+  await expect(first).toHaveAttribute('data-id', photos[7]!.id);
+  await expect(status).toHaveText('1 photo');
+  const sent: string[] = JSON.parse(
+    (await page.locator('#search').getAttribute('data-sent'))!,
+  );
+  expect(sent.filter((item) => item !== 'wait=2')).toEqual([
+    'open',
+    'tra',
+    'tram',
+  ]);
+  expect(sent.length).toBeLessThan(22);
+  await input.fill('limit');
+  await expect(status).toHaveText('Daily limit · resets 00:00 UTC');
+  await page.clock.runFor(52_000);
+  await expect(status).toHaveText('Daily limit · resets 00:00 UTC');
+  await expect(first).toHaveAttribute('data-id', photos[7]!.id);
+});
+
+test('a stalled retry stops at the deadline and does not block a fresh edit', async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.goto('/');
+  await page.locator('.print').first().waitFor();
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+  await page.keyboard.press('Control+k');
+  await page.evaluate(() => {
+    window.fetch = async (_, init) => {
+      if (JSON.parse(init!.body as string).query === 'warm')
+        return Response.json({ ids: [], previews: [] });
+      if (!new Headers(init!.headers).has('Prefer'))
+        return new Response(null, { status: 202 });
+      return new Promise((_, reject) => {
+        init!.signal!.addEventListener('abort', () => {
+          document.body.dataset.stopped = '1';
+          reject(init!.signal!.reason);
+        });
+      });
+    };
+  });
+  const input = page.getByRole('searchbox');
+  const status = page.locator('#search [role=status]');
+  await input.fill('stalled');
+  await page.clock.runFor(50_000);
+  await expect(status).toHaveText('Search unavailable');
+  await expect(page.locator('body')).toHaveAttribute('data-stopped', '1');
+  await input.fill('warm');
+  await expect(status).toHaveText('No close matches');
+});
+
 test('readiness releases only the newest waiting phrase', async ({ page }) => {
   const sent: string[] = [];
   let ready!: () => void;

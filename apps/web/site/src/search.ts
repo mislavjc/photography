@@ -28,6 +28,7 @@ export function search(
   let displayed = '';
   let summary = '';
   let timer = 0;
+  let expiry = 0;
   let transition: Animation | undefined;
 
   function announce(message: string) {
@@ -38,15 +39,20 @@ export function search(
     request?.controller.abort();
     request = undefined;
     clearTimeout(timer);
+    clearTimeout(expiry);
   }
 
   function send(
     intent: { query: string } | { warm: true },
     signal: AbortSignal,
+    retry = false,
   ) {
     return fetch('/api/search', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(retry && { Prefer: 'wait=2' }),
+      },
       body: JSON.stringify(intent),
       signal,
     });
@@ -71,7 +77,10 @@ export function search(
     }
     const controller = new AbortController();
     request = { query, controller };
-    if (status.textContent !== 'Starting search…') {
+    if (
+      status.textContent !== 'Starting search…' &&
+      status.textContent !== 'Still starting…'
+    ) {
       announce(summary);
       timer = window.setTimeout(
         () => announce('Searching…'),
@@ -79,14 +88,20 @@ export function search(
       );
     }
     try {
-      const deadline = performance.now() + 30_000;
+      const deadline = performance.now() + 50_000;
       let response = await send({ query }, controller.signal);
-      let retries = 0;
-      while (response.status === 202) {
-        if (controller.signal.aborted) return;
-        if (performance.now() >= deadline) throw new Error();
+      if (controller.signal.aborted) return;
+      if (response.status === 202) {
         clearTimeout(timer);
         announce('Starting search…');
+        timer = window.setTimeout(() => announce('Still starting…'), 8_000);
+        expiry = window.setTimeout(() => {
+          cancel();
+          announce('Search unavailable');
+        }, deadline - performance.now());
+      }
+      let retries = 0;
+      while (response.status === 202) {
         if (warming && (await warming)) {
           if (controller.signal.aborted) return;
           warming = undefined;
@@ -96,10 +111,17 @@ export function search(
         }
         if (controller.signal.aborted) return;
         if (performance.now() >= deadline) throw new Error();
-        response = await send({ query }, controller.signal);
+        response = await send({ query }, controller.signal, true);
+        if (controller.signal.aborted) return;
       }
       if (response.status === 429) {
-        if (!controller.signal.aborted) announce('Try again later');
+        const reason = await response.json().catch(() => null);
+        if (!controller.signal.aborted)
+          announce(
+            reason?.limit === 'daily'
+              ? 'Daily limit · resets 00:00 UTC'
+              : 'Try again later',
+          );
         return;
       }
       if (!response.ok) throw new Error();
@@ -133,6 +155,7 @@ export function search(
     } finally {
       if (request?.controller === controller) {
         clearTimeout(timer);
+        clearTimeout(expiry);
         request = undefined;
       }
     }
