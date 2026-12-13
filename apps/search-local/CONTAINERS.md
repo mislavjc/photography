@@ -40,12 +40,31 @@ container cannot access the Internet. Local workerd does not implement EU
 jurisdiction restrictions. Do not weaken the production namespace to make
 local emulation work.
 
+## Cold starts
+
+The build checks the original model checksum before moving large tensors
+into a separate weights file. ONNX Runtime can map those bytes instead of
+unpacking them from the graph. The converter stays in the build stage.
+The image also includes precompiled Python bytecode. At startup one helper
+process loads the tokenizer while the server imports its dependencies,
+receives the index and opens the model. Both processes sleep or exit with
+the same container. Readiness still requires a successful inference.
+
+To compare releases, start a fresh container with the same CPU and memory
+limits for each sample. Time from `docker run` through the first successful
+search, including the index PUT. Separately measure from opening Search
+and immediately entering a phrase to the first ranked image paint. A
+`/ready` probe or a changed result count alone does not measure that paint.
+Local Docker layers do not simulate Cloudflare scheduling, image pulls,
+remote R2 reads or visitor latency.
+
 ## How it sleeps
 
 Opening Search sends one same-origin warm request. Initial gallery loads
 and hovering do not. Edits immediately use the existing POST route. During
 startup the private Worker returns 202. The browser keeps the canvas and
-retries only the current phrase for up to 30 seconds. Escape and subsequent
+retries only the current phrase after 300 ms for the first four retries,
+then after 700 ms, for up to 30 seconds. Escape and subsequent
 edits cancel it. A 429 keeps the current prints and asks the visitor to try
 later. No search terms or previews are written to Durable Object storage.
 

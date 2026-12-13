@@ -1,6 +1,8 @@
 *
 !requirements.txt
 !serve.py
+!container.py
+!vocabulary.py
 !index.py
 !runtime/
 runtime/*

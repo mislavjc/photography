@@ -2,17 +2,17 @@ import argparse
 import asyncio
 import hashlib
 import io
-import os
 import re
 import time
+from functools import partial
 from pathlib import Path
 
 import numpy as np
 import onnxruntime as ort
 from aiohttp import web
-from tokenizers import Tokenizer
 
 from index import REVISION
+from vocabulary import encode
 
 
 def closest(scores):
@@ -22,7 +22,7 @@ def closest(scores):
 
 
 class Search:
-    def __init__(self, folder, index=None):
+    def __init__(self, folder, index=None, tokens=None):
         with np.load(index or folder / "archive.npz", allow_pickle=False) as archive:
             if archive["revision"].item() != REVISION:
                 raise ValueError(
@@ -38,9 +38,7 @@ class Search:
             or not np.allclose(np.linalg.norm(self.images, axis=1), 1)
         ):
             raise ValueError("Invalid photo index")
-        self.tokenizer = Tokenizer.from_file(str(folder / "tokenizer.json"))
-        self.tokenizer.enable_truncation(max_length=64)
-        self.tokenizer.enable_padding(length=64, pad_id=0, pad_token="<pad>")
+        self.tokens = tokens or partial(encode, folder)
         options = ort.SessionOptions()
         options.intra_op_num_threads = 2
         options.add_session_config_entry("session.intra_op.allow_spinning", "0")
@@ -52,7 +50,7 @@ class Search:
         self.rank("a photograph")
 
     def rank(self, query):
-        tokens = self.tokenizer.encode(query.lower()).ids
+        tokens = self.tokens(query)
         vector = self.text.run(
             ["pooler_output"], {"input_ids": np.asarray([tokens], np.int64)}
         )[0][0]
@@ -63,7 +61,7 @@ class Search:
         }
 
 
-def application(search, *, folder=None, digest=None):
+def application(search, *, folder=None, digest=None, tokens=None):
     gate = asyncio.Lock()
     pending = 0
 
@@ -115,11 +113,11 @@ def application(search, *, folder=None, digest=None):
             data = await request.read()
             if hashlib.sha256(data).hexdigest() != digest:
                 raise web.HTTPBadRequest()
-            search = await asyncio.to_thread(Search, folder, io.BytesIO(data))
+            search = await asyncio.to_thread(Search, folder, io.BytesIO(data), tokens)
         return web.Response(status=204)
 
     app = web.Application(client_max_size=24 * 1024**2 if digest else 1024)
-    if digest:
+    if digest is not None:
         if not re.fullmatch("[0-9a-f]{64}", digest):
             raise ValueError("Invalid index digest")
         app.router.add_put("/index", load)
@@ -132,18 +130,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("folder", type=Path)
     parser.add_argument("--port", type=int, default=3261)
-    parser.add_argument("--container", action="store_true")
     args = parser.parse_args()
-    if args.container:
-        digest = os.environ["INDEX_SHA256"]
-        if not digest:
-            parser.error("Missing index digest")
-        app = application(None, folder=args.folder, digest=digest)
-    else:
-        app = application(Search(args.folder))
     web.run_app(
-        app,
-        host="0.0.0.0" if args.container else "127.0.0.1",
+        application(Search(args.folder)),
+        host="127.0.0.1",
         port=args.port,
         access_log=None,
     )

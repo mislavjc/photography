@@ -63,24 +63,32 @@ export function search(
       surface.filter();
       return;
     }
-    announce(summary);
-    if (query === displayed) return;
+    if (query === displayed) {
+      announce(summary);
+      return;
+    }
     const controller = new AbortController();
     request = { query, controller };
-    timer = window.setTimeout(
-      () => announce('Searching…'),
-      summary ? 900 : 240,
-    );
+    if (status.textContent !== 'Starting search…') {
+      announce(summary);
+      timer = window.setTimeout(
+        () => announce('Searching…'),
+        summary ? 900 : 240,
+      );
+    }
     try {
       const deadline = performance.now() + 30_000;
       let response = await send({ query }, controller.signal);
+      let retries = 0;
       while (response.status === 202) {
         if (controller.signal.aborted) return;
         if (performance.now() >= deadline) throw new Error();
         clearTimeout(timer);
         announce('Starting search…');
-        await new Promise((resolve) => setTimeout(resolve, 700));
+        const delay = retries++ < 4 ? 300 : 700;
+        await new Promise((resolve) => setTimeout(resolve, delay));
         if (controller.signal.aborted) return;
+        if (performance.now() >= deadline) throw new Error();
         response = await send({ query }, controller.signal);
       }
       if (response.status === 429) {

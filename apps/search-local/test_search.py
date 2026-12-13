@@ -1,12 +1,28 @@
 import hashlib
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import numpy as np
 from aiohttp.test_utils import AioHTTPTestCase
+from tokenizers import Tokenizer, models, pre_tokenizers
 
 from serve import application, closest
+from vocabulary import encode
+
+
+class VocabularyTest(unittest.TestCase):
+    def test_reuses_lowercase_padded_and_truncated_vocabulary(self):
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            path = folder / "tokenizer.json"
+            tokenizer = Tokenizer(models.WordLevel({"<pad>": 0, "tram": 1, "rain": 2}))
+            tokenizer.pre_tokenizer = pre_tokenizers.Whitespace()
+            tokenizer.save(str(path))
+            self.assertEqual(encode(folder, "Tram RAIN"), [1, 2] + [0] * 62)
+            path.unlink()
+            self.assertEqual(encode(folder, "rain " * 65), [2] * 64)
 
 
 class ContainerTest(AioHTTPTestCase):
