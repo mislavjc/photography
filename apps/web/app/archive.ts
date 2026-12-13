@@ -65,7 +65,8 @@ export async function archive(request: Request, id?: string) {
             aria-keyshortcuts="Meta+k Control+k"
             aria-controls="search"
           >
-            Search <span aria-hidden="true"></span>
+            Search
+            <span aria-hidden="true" hidden><kbd></kbd> <kbd>K</kbd></span>
           </button>`}
         </nav>
         ${search &&

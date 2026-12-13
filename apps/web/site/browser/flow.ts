@@ -634,6 +634,45 @@ test('a flick coasts, grabbing stops it without a click, and a held drag stays p
   await expect(field).not.toHaveClass(/coasting/);
 });
 
+test('search advertises the platform shortcut and keeps touch navigation quiet', async ({
+  page,
+  isMobile,
+}) => {
+  await page.addInitScript(() => {
+    const [platform, hint] = location.search.slice(1).split(',');
+    Object.defineProperties(navigator, {
+      platform: { value: platform },
+      userAgentData: { value: hint ? { platform: hint } : undefined },
+    });
+  });
+  const find = page.getByRole('button', { name: 'Search', exact: true });
+  const input = page.getByRole('searchbox');
+  const keys = find.locator('kbd');
+  if (isMobile) {
+    await page.goto('/?iPhone');
+    await page.locator('.print').first().waitFor();
+    await expect(keys.first()).toBeHidden();
+    await find.tap();
+    await expect(input).toBeFocused();
+    return;
+  }
+  for (const [platform, modifier, shortcut] of [
+    [',macOS', '⌘', 'Meta+k'],
+    ['Win32,Windows', 'Ctrl', 'Control+k'],
+    ['MacIntel', '⌘', 'Meta+k'],
+    ['Linux', 'Ctrl', 'Control+k'],
+  ] as const) {
+    await page.goto(`/?${platform}`);
+    await expect(keys).toHaveText([modifier, 'K']);
+    await expect(keys.first()).toBeVisible();
+    await page.keyboard.press(shortcut);
+    await expect(input).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#canvas')).toBeFocused();
+    await expect(page.locator('#title')).toHaveCSS('opacity', '0');
+  }
+});
+
 test('search ranks live, stays on return from a related photo and restores the archive', async ({
   page,
   isMobile,

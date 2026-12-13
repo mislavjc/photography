@@ -140,9 +140,16 @@ export function search(
       });
   };
 
-  find.querySelector('span')!.textContent = /Mac/.test(navigator.platform)
-    ? '⌘ K'
-    : 'Ctrl K';
+  const { userAgentData } = navigator as Navigator & {
+    userAgentData?: { platform: string };
+  };
+  const platform =
+    userAgentData?.platform || navigator.platform || navigator.userAgent;
+  const hint = find.querySelector('span')!;
+  hint.querySelector('kbd')!.textContent = /Mac|iPad|iPhone/i.test(platform)
+    ? '⌘'
+    : 'Ctrl';
+  hint.hidden = false;
   find.addEventListener('click', open, { signal });
   clear.addEventListener('click', close, { signal });
   input.addEventListener(
