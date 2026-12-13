@@ -188,7 +188,21 @@ a {
   max-width: 392px;
   align-items: center;
   gap: 2px;
-  background: white;
+}
+#search::before {
+  content: '';
+  position: absolute;
+  inset: calc(-12px - env(safe-area-inset-top)) -96px -44px
+    calc(-32px - env(safe-area-inset-left));
+  z-index: -2;
+  pointer-events: none;
+  background: linear-gradient(to top, transparent, #fff9 62px, #fffd);
+  mask-image: linear-gradient(to left, transparent, black 96px);
+  opacity: 0;
+  transition: opacity 150ms ease-out;
+}
+#search[data-overlap]::before {
+  opacity: 1;
 }
 #search label {
   position: relative;
@@ -219,7 +233,8 @@ a {
   width: 100%;
   height: 44px;
   padding: 0;
-  border: 0;
+  border-inline: 0;
+  border-block: 1.4em solid transparent;
   border-radius: 0;
   outline: none;
   color: inherit;
@@ -735,6 +750,7 @@ a {
 }
 @media (prefers-reduced-motion: reduce) {
   #find,
+  #search::before,
   #search button,
   #frame::before,
   #detail.fitting #frame:focus-visible,

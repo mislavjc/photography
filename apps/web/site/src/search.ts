@@ -12,6 +12,7 @@ export function search(
 ) {
   const panel = document.querySelector<HTMLElement>('#search');
   if (!panel) return;
+  surface.trackOverlay(panel);
   const title = document.querySelector<HTMLElement>('#title')!;
   const find = title.querySelector<HTMLButtonElement>('#find')!;
   const back = title.querySelector<HTMLButtonElement>('#back')!;

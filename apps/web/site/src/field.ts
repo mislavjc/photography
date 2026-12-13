@@ -48,6 +48,7 @@ export function field(
   let targetZoom: number | undefined;
   let zoomVelocity = 0;
   let started = 0;
+  let checkOverlap: (() => void) | undefined;
 
   function targetWidth() {
     const size = world.side * camera.zoom * devicePixelRatio;
@@ -158,7 +159,7 @@ export function field(
           Math.ceil((height - y) / cell) + overscan,
         );
     const key = `${overscan}:${x0}:${x1}:${y0}:${y1}`;
-    if (region === key) return;
+    if (region === key) return checkOverlap?.();
     region = key;
     const overview = rasterScale < 1;
     for (const [index, print] of mounted) {
@@ -198,7 +199,45 @@ export function field(
     if (!region && !frame) frame = requestAnimationFrame(draw);
     const keep = overview ? 512 : 64;
     while (retained.size > keep) retained.delete(retained.keys().next().value!);
+    checkOverlap?.();
     prioritize();
+  }
+  function trackOverlay(element: HTMLElement) {
+    const resize = new ResizeObserver(() => {
+      if (element.hidden) {
+        checkOverlap = undefined;
+        element.removeAttribute('data-overlap');
+        return;
+      }
+      const {
+        offsetTop: top,
+        offsetLeft: left,
+        offsetWidth,
+        offsetHeight,
+      } = element;
+      const right = left + offsetWidth;
+      const bottom = top + offsetHeight;
+      checkOverlap = () => {
+        const { x, y, zoom } = camera;
+        for (const index of mounted.keys()) {
+          const p = world.prints[index]!;
+          if (
+            y + p.y * zoom < bottom &&
+            y + (p.y + p.h) * zoom > top &&
+            x + p.x * zoom < right &&
+            x + (p.x + p.w) * zoom > left
+          ) {
+            element.toggleAttribute('data-overlap', true);
+            return;
+          }
+        }
+        element.removeAttribute('data-overlap');
+      };
+      checkOverlap();
+    });
+    resize.observe(viewport);
+    resize.observe(element);
+    signal.addEventListener('abort', () => resize.disconnect());
   }
   function apply(next: Camera) {
     overscan = 1;
@@ -406,6 +445,7 @@ export function field(
     },
     filter,
     stop,
+    trackOverlay,
     resume() {
       if (!suspended) return;
       suspended = false;
