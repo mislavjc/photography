@@ -699,6 +699,21 @@ test('search keeps controls still and restores mounted prints without motion', a
   await page.goto('/');
   const original = await page.locator('.print').first().elementHandle();
   const find = page.getByRole('button', { name: 'Search' });
+  const typography = (el: Element) => {
+    const style = getComputedStyle(el);
+    const scale =
+      style.transform === 'none' ? 1 : new DOMMatrix(style.transform).a;
+    return [
+      style.fontFamily,
+      style.fontWeight,
+      parseFloat(style.fontSize) * scale,
+      parseFloat(style.lineHeight) * scale,
+    ];
+  };
+  const navigationFont = await find.evaluate(typography);
+  expect(await page.locator('#about-back').evaluate(typography)).toEqual(
+    navigationFont,
+  );
   if (isMobile) await find.tap();
   else await find.click();
   const input = page.getByRole('searchbox');
@@ -709,6 +724,10 @@ test('search keeps controls still and restores mounted prints without motion', a
   ).toBe(0);
   const field = await input.boundingBox();
   const button = page.locator('#search button');
+  for (const control of [input, status, button])
+    expect(await control.evaluate(typography)).toEqual(navigationFont);
+  await expect(status).toHaveCSS('font-variant-numeric', 'tabular-nums');
+  expect(field?.height).toBeCloseTo(44, 1);
   const position = await button.boundingBox();
   expect(position?.height).toBeGreaterThanOrEqual(44);
   expect(position?.width).toBeGreaterThanOrEqual(44);
@@ -724,8 +743,25 @@ test('search keeps controls still and restores mounted prints without motion', a
   expect(await original?.evaluate((el) => el.isConnected)).toBe(true);
   await page.keyboard.press('Control+k');
   await expect(input).toBeFocused();
+  await page.mouse.move(174, 33);
   await page.keyboard.press('Escape');
+  await expect(page.locator('#canvas')).toBeFocused();
+  const title = page.locator('#title');
+  await expect(title).toHaveCSS('opacity', '0');
+  await page.mouse.move(173, 33);
+  await expect(title).toHaveCSS('opacity', '0');
+  await page.keyboard.press('Shift+Tab');
   await expect(find).toBeFocused();
+  await expect(title).toHaveCSS('opacity', '1');
+  await page.keyboard.press('Control+k');
+  await page.keyboard.press('Escape');
+  await expect(title).toHaveCSS('opacity', '0');
+  if (isMobile) await page.touchscreen.tap(3, 190);
+  else {
+    await page.mouse.move(320, 160);
+    await page.mouse.move(210, 33);
+  }
+  await expect(title).toHaveCSS('opacity', '1');
 });
 
 test('pending, failed and cancelled searches cannot replace the wrong prints', async ({

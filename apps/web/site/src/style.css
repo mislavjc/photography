@@ -56,6 +56,7 @@ a {
   touch-action: manipulation;
 }
 #title,
+#search,
 #about-back {
   --arrow: 12px;
   --arrow-gap: 4px;
@@ -63,6 +64,8 @@ a {
   top: calc(12px + env(safe-area-inset-top));
   left: calc(32px + env(safe-area-inset-left));
   line-height: 44px;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 #title {
   position: fixed;
@@ -166,21 +169,20 @@ a {
 #search {
   position: fixed;
   z-index: 2;
-  top: calc(12px + env(safe-area-inset-top));
-  left: calc(32px + env(safe-area-inset-left));
   right: calc(32px + env(safe-area-inset-right));
   display: grid;
   grid-template-columns: minmax(0, 1fr) 44px;
-  max-width: 440px;
+  max-width: 392px;
   align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  line-height: 17px;
+  gap: 2px;
   background: white;
 }
 #search label {
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: 44px;
+  overflow: clip;
   align-items: center;
   gap: 12px;
   padding: 0 10px;
@@ -190,7 +192,7 @@ a {
 #search label::before {
   content: '';
   position: absolute;
-  inset: 5px 0;
+  inset: 7px 0;
   z-index: -1;
   background: #fafafa;
   border-radius: 3px;
@@ -228,8 +230,7 @@ a {
   color: #6c6c6c;
 }
 #search [role='status'] {
-  min-width: 8ch;
-  flex-shrink: 0;
+  min-width: 9ch;
   text-align: right;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -253,7 +254,12 @@ a {
     display: none;
   }
   #search input {
+    width: 160%;
+    height: 70.4px;
     font-size: 16px;
+    line-height: 70.4px;
+    transform: scale(0.625);
+    transform-origin: left center;
   }
 }
 #archive[inert] {
@@ -263,9 +269,6 @@ a {
   position: fixed;
   inset: 0;
   overflow: auto;
-  font:
-    500 13px/17px Inter,
-    sans-serif;
   padding: calc(89px + env(safe-area-inset-top)) env(safe-area-inset-right)
     calc(66px + env(safe-area-inset-bottom)) env(safe-area-inset-left);
 }
@@ -274,6 +277,9 @@ a {
   gap: var(--arrow-gap);
 }
 .atlas {
+  font:
+    500 13px/17px Inter,
+    sans-serif;
   width: min(1344px, 93.3333%);
   margin: auto;
   display: grid;

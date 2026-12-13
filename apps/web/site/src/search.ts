@@ -122,12 +122,17 @@ export function search(
     summary = status.textContent = '';
     clear.textContent = 'Cancel';
     panel.hidden = true;
+    if (!event) title.classList.add('quiet');
     title.hidden = false;
     heading.textContent = 'All photos';
     back.setAttribute('aria-label', '← All photos');
     surface.filter();
+    if (!event) {
+      canvas.focus({ preventScroll: true });
+      return;
+    }
     reveal();
-    if (!event?.detail) find.focus({ preventScroll: true });
+    if (!event.detail) find.focus({ preventScroll: true });
     else if (!reduced.matches)
       transition = title.animate([{ opacity: 0 }, { opacity: 1 }], {
         duration: 110,
