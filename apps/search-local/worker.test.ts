@@ -12,6 +12,50 @@ vi.mock('cloudflare:workers', () => ({
 
 const digest = 'a'.repeat(64);
 
+it('bounds a warm notification without delaying edits or restarting the model', async () => {
+  vi.useFakeTimers();
+  try {
+    let finish!: (response: Response) => void;
+    const fetch = vi.fn(
+      () => new Promise<Response>((resolve) => (finish = resolve)),
+    );
+    const container = {
+      running: true,
+      getTcpPort: () => ({ fetch }),
+      setInactivityTimeout: vi.fn(),
+    };
+    const storage = {
+      kv: { get: vi.fn(), put: vi.fn() },
+      setAlarm: vi.fn(),
+    };
+    const gallery = new GallerySearch(
+      { storage, container, waitUntil: vi.fn() } as never,
+      { INDEX_SHA256: digest } as Env,
+    );
+    const warm = () =>
+      gallery.fetch(
+        new Request('https://gallery/warm', {
+          method: 'POST',
+          headers: { Prefer: 'wait=2' },
+        }),
+      );
+    const first = warm();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(
+      (await gallery.fetch(new Request('https://gallery/search'))).status,
+    ).toBe(202);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect((await first).status).toBe(202);
+    const second = warm();
+    await vi.advanceTimersByTimeAsync(0);
+    finish(new Response(digest));
+    expect((await second).status).toBe(204);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('never reaches the object with a disabled release, malformed query or denied client', async () => {
   const limit = vi.fn().mockResolvedValue({ success: false });
   const jurisdiction = vi.fn();

@@ -22,6 +22,7 @@ export function search(
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const byId = new Map(photos.map((photo) => [photo.id, photo]));
   let request: { query: string; controller: AbortController } | undefined;
+  let warming: Promise<boolean> | undefined;
   let active = false;
   let displayed = '';
   let summary = '';
@@ -85,8 +86,13 @@ export function search(
         if (performance.now() >= deadline) throw new Error();
         clearTimeout(timer);
         announce('Starting search…');
-        const delay = retries++ < 4 ? 300 : 700;
-        await new Promise((resolve) => setTimeout(resolve, delay));
+        if (warming && (await warming)) {
+          if (controller.signal.aborted) return;
+          warming = undefined;
+        } else {
+          const delay = retries++ < 4 ? 300 : 700;
+          await new Promise((resolve) => setTimeout(resolve, delay));
+        }
         if (controller.signal.aborted) return;
         if (performance.now() >= deadline) throw new Error();
         response = await send({ query }, controller.signal);
@@ -135,7 +141,13 @@ export function search(
     if (canvas.inert) return;
     transition?.cancel();
     if (!active && panel.dataset.prewarm === '1')
-      void send({ warm: true }, signal).catch(() => {});
+      warming = send(
+        { warm: true },
+        AbortSignal.any?.([signal, AbortSignal.timeout(3_000)]) ?? signal,
+      ).then(
+        (response) => response.status === 204,
+        () => false,
+      );
     active = true;
     surface.stop();
     title.hidden = true;

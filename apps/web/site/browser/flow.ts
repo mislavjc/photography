@@ -843,6 +843,45 @@ test('cold search warms only on intent, retries the latest phrase and stops on E
   await expect(first).toHaveAttribute('data-id', photos[0]!.id);
 });
 
+test('readiness releases only the newest waiting phrase', async ({ page }) => {
+  const sent: string[] = [];
+  let ready!: () => void;
+  const opening = new Promise<void>((resolve) => {
+    ready = resolve;
+  });
+  let started = false;
+  await page.route('**/api/search', async (route) => {
+    const { query, warm } = route.request().postDataJSON();
+    if (warm) {
+      await opening;
+      started = true;
+      return route.fulfill({ status: 204 });
+    }
+    sent.push(query);
+    if (!started) return route.fulfill({ status: 202 });
+    return route.fulfill({ json: { ids: [photos[7]!.id], previews: [] } });
+  });
+  await page.goto('/');
+  const first = page.locator('.print').first();
+  await first.waitFor();
+  await page.locator('#search').evaluate((el) => {
+    el.dataset.prewarm = '1';
+  });
+  await page.keyboard.press('Control+k');
+  const input = page.getByRole('searchbox');
+  await input.fill('tra');
+  await expect(page.locator('#search [role=status]')).toHaveText(
+    'Starting search…',
+  );
+  await input.fill('tram');
+  await expect.poll(() => sent).toEqual(['tra', 'tram']);
+  await page.waitForTimeout(400);
+  expect(sent).toEqual(['tra', 'tram']);
+  ready();
+  await expect(first).toHaveAttribute('data-id', photos[7]!.id);
+  expect(sent).toEqual(['tra', 'tram', 'tram']);
+});
+
 test('search only cancels a pending query for distinct input or composition', async ({
   page,
 }) => {

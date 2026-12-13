@@ -23,6 +23,7 @@ export default {
     const gallery = env.GALLERY.jurisdiction('eu').getByName('archive');
     return gallery.fetch('https://gallery/' + (warm ? 'warm' : 'search'), {
       method: 'POST',
+      headers: warm ? { Prefer: 'wait=2' } : undefined,
       body: JSON.stringify(intent),
       signal: request.signal,
     });
@@ -31,7 +32,7 @@ export default {
 
 export class GallerySearch extends DurableObject<Env> {
   private ready = false;
-  private loading = false;
+  private loading?: Promise<void>;
   private retryAt = 0;
 
   private async initialize(container: Container) {
@@ -85,23 +86,26 @@ export class GallerySearch extends DurableObject<Env> {
     if (!container.running) this.ready = false;
     if (!this.ready) {
       if (!this.loading) {
-        this.loading = true;
-        this.ctx.waitUntil(
-          this.initialize(container)
-            .then(() => {
-              this.ready = true;
-            })
-            .catch(async () => {
-              this.retryAt = Date.now() + 30_000;
-              console.error('Search startup failed');
-              await container.destroy();
-            })
-            .finally(() => {
-              this.loading = false;
-            }),
-        );
+        this.loading = this.initialize(container)
+          .then(() => {
+            this.ready = true;
+          })
+          .catch(async () => {
+            this.retryAt = Date.now() + 30_000;
+            console.error('Search startup failed');
+            await container.destroy();
+          })
+          .finally(() => {
+            this.loading = undefined;
+          });
+        this.ctx.waitUntil(this.loading);
       }
-      return status(202);
+      if (request.headers.get('Prefer') !== 'wait=2') return status(202);
+      await Promise.race([
+        this.loading,
+        new Promise((resolve) => setTimeout(resolve, 2_000)),
+      ]);
+      if (!this.ready) return status(202);
     }
     if (new URL(request.url).pathname === '/warm') return status(204);
     return container.getTcpPort(3261).fetch('http://model/search', {

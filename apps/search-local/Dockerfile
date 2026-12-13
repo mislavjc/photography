@@ -9,10 +9,14 @@ FROM python AS model
 RUN pip install --no-cache-dir --only-binary=:all: onnx==1.23.2
 COPY runtime/ runtime/
 RUN python index.py runtime --text-only
+COPY vocabulary.py .
 RUN python - <<'PY'
 import onnx
 from pathlib import Path
+from vocabulary import index_vocabulary
 
+index_vocabulary(Path("runtime"))
+Path("runtime/tokenizer.json").unlink()
 model = Path("runtime/text_model_quantized.onnx")
 onnx.save_model(onnx.load(model), model, save_as_external_data=True,
                 location="weights.data", size_threshold=131072)

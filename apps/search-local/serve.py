@@ -4,7 +4,6 @@ import hashlib
 import io
 import re
 import time
-from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -22,7 +21,7 @@ def closest(scores):
 
 
 class Search:
-    def __init__(self, folder, index=None, tokens=None):
+    def __init__(self, folder, index=None):
         with np.load(index or folder / "archive.npz", allow_pickle=False) as archive:
             if archive["revision"].item() != REVISION:
                 raise ValueError(
@@ -38,7 +37,7 @@ class Search:
             or not np.allclose(np.linalg.norm(self.images, axis=1), 1)
         ):
             raise ValueError("Invalid photo index")
-        self.tokens = tokens or partial(encode, folder)
+        self.folder = folder
         options = ort.SessionOptions()
         options.intra_op_num_threads = 2
         options.add_session_config_entry("session.intra_op.allow_spinning", "0")
@@ -50,7 +49,7 @@ class Search:
         self.rank("a photograph")
 
     def rank(self, query):
-        tokens = self.tokens(query)
+        tokens = encode(self.folder, query)
         vector = self.text.run(
             ["pooler_output"], {"input_ids": np.asarray([tokens], np.int64)}
         )[0][0]
@@ -61,7 +60,7 @@ class Search:
         }
 
 
-def application(search, *, folder=None, digest=None, tokens=None):
+def application(search, *, folder=None, digest=None):
     gate = asyncio.Lock()
     pending = 0
 
@@ -113,7 +112,7 @@ def application(search, *, folder=None, digest=None, tokens=None):
             data = await request.read()
             if hashlib.sha256(data).hexdigest() != digest:
                 raise web.HTTPBadRequest()
-            search = await asyncio.to_thread(Search, folder, io.BytesIO(data), tokens)
+            search = await asyncio.to_thread(Search, folder, io.BytesIO(data))
         return web.Response(status=204)
 
     app = web.Application(client_max_size=24 * 1024**2 if digest else 1024)

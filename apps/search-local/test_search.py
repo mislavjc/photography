@@ -6,13 +6,53 @@ from unittest.mock import patch
 
 import numpy as np
 from aiohttp.test_utils import AioHTTPTestCase
-from tokenizers import Tokenizer, models, pre_tokenizers
+from tokenizers import Tokenizer, models, normalizers, pre_tokenizers, processors
 
 from serve import application, closest
-from vocabulary import encode
+from vocabulary import encode, index_vocabulary
 
 
 class VocabularyTest(unittest.TestCase):
+    def test_indexed_bpe_preserves_merge_order_special_tokens_and_byte_fallback(self):
+        words = [
+            "<pad>",
+            "<eos>",
+            "<unk>",
+            "a",
+            "b",
+            "c",
+            "ab",
+            "bc",
+            "▁",
+            "▁a",
+            "<0xC3>",
+            "<0xA9>",
+        ]
+        tokenizer = Tokenizer(
+            models.BPE(
+                {w: i for i, w in enumerate(words)},
+                [("b", "c"), ("a", "b"), ("▁", "a")],
+                unk_token="<unk>",
+                byte_fallback=True,
+                fuse_unk=True,
+            )
+        )
+        tokenizer.add_special_tokens(words[:3])
+        tokenizer.normalizer = normalizers.Replace(" ", "▁")
+        tokenizer.post_processor = processors.TemplateProcessing(
+            single="$A <eos>", special_tokens=[("<eos>", 1)]
+        )
+        tokenizer.enable_truncation(max_length=64)
+        tokenizer.enable_padding(length=64, pad_id=0, pad_token="<pad>")
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            tokenizer.save(str(folder / "tokenizer.json"))
+            index_vocabulary(folder)
+            for query in ("ABC", "a a", "é", "ab<pad>a", "a" * 160, "bc", "ab"):
+                self.assertEqual(
+                    encode(folder, query), tokenizer.encode(query.lower()).ids
+                )
+
     def test_reuses_lowercase_padded_and_truncated_vocabulary(self):
         with TemporaryDirectory() as directory:
             folder = Path(directory)

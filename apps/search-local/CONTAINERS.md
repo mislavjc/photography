@@ -45,10 +45,22 @@ local emulation work.
 The build checks the original model checksum before moving large tensors
 into a separate weights file. ONNX Runtime can map those bytes instead of
 unpacking them from the graph. The converter stays in the build stage.
-The image also includes precompiled Python bytecode. At startup one helper
-process loads the tokenizer while the server imports its dependencies,
-receives the index and opens the model. Both processes sleep or exit with
-the same container. Readiness still requires a successful inference.
+The image also includes precompiled Python bytecode.
+
+The pinned BPE tokenizer has 580,604 merge rules. At build time we index
+each rule by its **resulting string**, retaining its original rank, split
+point and token ID. The container memory-maps this prefix index instead of
+parsing the full JSON on every start. Each merge can only produce a
+substring of the normalized input. For each edit we collect all such
+pieces and pass their rules in original order to the same tokenizer.
+Special tokens and byte fallbacks are always available. The server runs
+one ranking at a time. No helper process, query log or results cache is
+needed. The local CLI still uses the full original tokenizer.
+
+This index is specific to the checksum-pinned model and its normalization.
+Before changing the model, compare the full and indexed token IDs, including
+special tokens, byte fallback, Unicode and truncation. Container readiness
+requires a successful inference.
 
 To compare releases, start a fresh container with the same CPU and memory
 limits for each sample. Time from `docker run` through the first successful
@@ -62,9 +74,11 @@ remote R2 reads or visitor latency.
 
 Opening Search sends one same-origin warm request. Initial gallery loads
 and hovering do not. Edits immediately use the existing POST route. During
-startup the private Worker returns 202. The browser keeps the canvas and
-retries only the current phrase after 300 ms for the first four retries,
-then after 700 ms, for up to 30 seconds. Escape and subsequent
+startup the private Worker returns 202 for queries. The opening request
+can wait up to two seconds for readiness. A 204 lets the browser retry the
+latest waiting phrase immediately. If that signal is unavailable, the
+browser falls back to 300 ms for four retries, then 700 ms, for up to
+30 seconds. Warm queries never wait for the opening request. Escape and subsequent
 edits cancel it. A 429 keeps the current prints and asks the visitor to try
 later. No search terms or previews are written to Durable Object storage.
 
