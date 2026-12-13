@@ -145,6 +145,81 @@ a {
 #title :focus-visible {
   outline-color: currentColor;
 }
+#find {
+  min-height: 44px;
+  min-width: 44px;
+  text-align: left;
+}
+#find span {
+  margin-left: 4px;
+  opacity: 0.65;
+}
+#title a[inert] ~ #find {
+  display: none;
+}
+#title:not(.quiet) #find,
+#title:focus-within #find {
+  pointer-events: auto;
+}
+#search {
+  position: fixed;
+  z-index: 2;
+  top: calc(12px + env(safe-area-inset-top));
+  left: calc(32px + env(safe-area-inset-left));
+  right: calc(32px + env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  line-height: 44px;
+  background: white;
+}
+#search input {
+  width: min(50ch, 100%);
+  min-width: min(18ch, 44%);
+  max-width: 70%;
+  field-sizing: content;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  appearance: none;
+}
+#search input:focus-visible {
+  box-shadow: inset 0 -1px #767676;
+}
+@media (forced-colors: active) {
+  #search input:focus-visible {
+    outline: 1px solid;
+  }
+}
+#search input::-webkit-search-cancel-button {
+  display: none;
+}
+#search input::placeholder,
+#search [role='status'] {
+  color: #767676;
+}
+#search [role='status'] {
+  white-space: nowrap;
+}
+#search button {
+  margin-left: auto;
+  text-align: right;
+  min-width: 44px;
+}
+@media (pointer: coarse) {
+  #find span {
+    display: none;
+  }
+  #search input {
+    font-size: 16px;
+  }
+}
 #archive[inert] {
   visibility: hidden;
 }
@@ -542,9 +617,14 @@ a {
 }
 @media (max-width: 800px), (max-height: 570px) {
   #title,
+  #search,
   #about-back {
     left: calc(16px + env(safe-area-inset-left));
     top: env(safe-area-inset-top);
+  }
+  #search {
+    right: calc(16px + env(safe-area-inset-right));
+    gap: 8px;
   }
   #stage {
     grid-template-columns: 33.52% 1fr;

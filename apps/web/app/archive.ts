@@ -41,6 +41,7 @@ async function firstRow(request: Request) {
 }
 
 export async function archive(request: Request, id?: string) {
+  const search = !!process.env.PHOTO_SEARCH_PORT;
   const image = id && (await firstImage(id, 960));
   const row =
     new URL(request.url).pathname === '/' ? await firstRow(request) : [];
@@ -57,7 +58,30 @@ export async function archive(request: Request, id?: string) {
           ></button>
           <h1><span>All photos</span></h1>
           <a href="/about">About</a>
+          ${search &&
+          html`<button
+            type="button"
+            id="find"
+            aria-keyshortcuts="Meta+k Control+k"
+            aria-controls="search"
+          >
+            Search <span aria-hidden="true"></span>
+          </button>`}
         </nav>
+        ${search &&
+        html`<search id="search" hidden>
+          <input
+            type="search"
+            aria-label="Search photos"
+            placeholder="Describe a photo"
+            maxlength="160"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+          />
+          <span role="status"></span>
+          <button type="button">Cancel</button>
+        </search>`}
         <section id="canvas" aria-label="All photos" tabindex="0">
           <div id="prints"></div>
         </section>

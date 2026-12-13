@@ -9,6 +9,7 @@ import { minimap } from './minimap';
 import { navigation } from './navigation';
 import { decoded, placeholder } from './placeholder';
 import { arcAngle, scales, settings } from './scales';
+import { search } from './search';
 import { swipe } from './swipe';
 
 export interface Media {
@@ -202,12 +203,12 @@ export function gallery(
     }
     open(photo, button, !reduced.matches, shift);
   }
-  function print(photo: Photo, isRelated: boolean) {
+  function print(photo: Photo, isRelated: boolean, result?: HTMLImageElement) {
     const button = document.createElement('button');
     button.type = 'button';
     button.dataset.id = photo.id;
     button.style.setProperty('--ratio', `${photo.w}/${photo.h}`);
-    const preview = starting.get(photo.id);
+    const preview = result ?? starting.get(photo.id);
     starting.delete(photo.id);
     const image = preview?.naturalWidth ? preview : new Image();
     image.alt = describe(photo);
@@ -229,13 +230,14 @@ export function gallery(
   const surface = field(
     canvas,
     photos,
-    (photo) => print(photo, false),
+    (photo, preview) => print(photo, false, preview),
     media.image,
     signal,
     !!cover?.isConnected,
     routes ? savedCamera(history.state?.camera) : undefined,
     routes ? moved : undefined,
   );
+  const finder = search(photos, surface, canvas, signal);
   function shortcuts(photo: Photo) {
     const others = neighbours(photos, photo).slice(0, phone.matches ? 3 : 4);
     sequence = phone.matches ? [photo, ...others] : [];
@@ -359,6 +361,7 @@ export function gallery(
       origin = source;
       originId = history.state?.origin ?? photo.id;
       canvas.inert = true;
+      finder?.show('photo');
       source.style.visibility = 'hidden';
       canvas.style.opacity = '0';
       reveal('photo');
@@ -437,6 +440,7 @@ export function gallery(
       if (source) origin = surface.button(source) ?? origin;
     }
     reveal('returning');
+    finder?.show('returning');
     slides.reset();
     relief.stop();
     const hero = frame.querySelector('img')!;
@@ -449,6 +453,7 @@ export function gallery(
       if (routes) document.title = 'All photos — Mislav Jovanic';
       reveal();
       canvas.inert = false;
+      finder?.show('home');
       canvas.style.opacity = '';
       origin.style.visibility = '';
       if (target) target.style.visibility = '';
@@ -459,7 +464,7 @@ export function gallery(
       return;
     }
     const start = hero.getBoundingClientRect();
-    const end = surface.bounds(current);
+    const end = surface.bounds(current) ?? origin.getBoundingClientRect();
     const backdrop = getComputedStyle(canvas).opacity;
     const opacities = controls.map(
       (element) => getComputedStyle(element).opacity,

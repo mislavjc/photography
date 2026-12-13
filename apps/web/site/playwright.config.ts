@@ -6,6 +6,7 @@ export default defineConfig({
   testDir: './browser',
   testMatch: '**/flow.ts',
   webServer: {
+    env: { PHOTO_SEARCH_PORT: '3261' },
     command:
       'cd .. && pnpm run build && pnpm exec next start --hostname 127.0.0.1 --port 3186',
     url: baseURL,

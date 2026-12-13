@@ -634,6 +634,99 @@ test('a flick coasts, grabbing stops it without a click, and a held drag stays p
   await expect(field).not.toHaveClass(/coasting/);
 });
 
+test('search ranks live, stays on return from a related photo and restores the archive', async ({
+  page,
+  isMobile,
+}) => {
+  const order = [8, 21, 13, 6, 7].map((i) => photos[i]!.id);
+  await page.route('**/api/search', (route) =>
+    route.fulfill({ json: { ids: order, previews: [] } }),
+  );
+  await page.goto('/');
+  const first = page.locator('.print').first();
+  await first.waitFor();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('-');
+  const pose = () =>
+    page.locator('#prints').evaluate((el) => el.style.transform);
+  await expect.poll(pose).toContain('scale(0.8)');
+  const original = await pose();
+  if (isMobile) await page.getByRole('button', { name: 'Search' }).tap();
+  else await page.keyboard.press('Control+k');
+  const input = page.getByRole('searchbox');
+  await expect(input).toBeFocused();
+  await input.fill('a street after rain');
+  await expect(first).toHaveAttribute('data-id', order[0]!);
+  const results = await pose();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  const typed = page.waitForResponse('**/api/search');
+  await page.keyboard.press('0');
+  await typed;
+  await expect(input).toHaveValue('a0 street after rain');
+  expect(await pose()).toEqual(results);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowUp');
+  const panned = await pose();
+  expect(panned).not.toEqual(results);
+  await first.click();
+  await expect(page).toHaveURL(`/photo/${order[0]}`);
+  await expect(input).toBeHidden();
+  const back = page.getByRole('button', { name: '← Results' });
+  await expect(back).toBeFocused();
+  await page.locator('#related button').first().click();
+  await page.keyboard.press('Escape');
+  await expect(input).toBeVisible();
+  await expect(input).toHaveValue('a0 street after rain');
+  await expect(first).toHaveAttribute('data-id', order[0]!);
+  expect(await pose()).toEqual(panned);
+  await page.keyboard.press('Escape');
+  await expect(input).toBeHidden();
+  expect(await pose()).toEqual(original);
+  await expect(first).toHaveAttribute('data-id', photos[0]!.id);
+});
+
+test('pending, failed and cancelled searches cannot replace the wrong prints', async ({
+  page,
+}) => {
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await page.route('**/api/search', async (route) => {
+    const { query } = route.request().postDataJSON();
+    if (query === 'night') await pending;
+    if (query === 'error') return route.fulfill({ status: 503 });
+    const ids =
+      query === 'none' ? [] : [photos[query === 'night' ? 7 : 12]!.id];
+    await route.fulfill({ json: { ids, previews: [] } });
+  });
+  await page.goto('/');
+  const first = page.locator('.print').first();
+  await first.waitFor();
+  await page.keyboard.press('Meta+k');
+  const input = page.getByRole('searchbox');
+  const sent = page.waitForRequest('**/api/search');
+  await input.fill('night');
+  await sent;
+  await expect(first).toHaveAttribute('data-id', photos[0]!.id);
+  await input.fill('night bus');
+  await expect(first).toHaveAttribute('data-id', photos[12]!.id);
+  finish();
+  await input.fill('error');
+  await expect(page.locator('#search [role=status]')).toHaveText(
+    'Search unavailable',
+  );
+  await expect(first).toHaveAttribute('data-id', photos[12]!.id);
+  await input.fill('none');
+  await expect(page.locator('#search [role=status]')).toHaveText(
+    'No close matches',
+  );
+  await expect(first).toHaveCount(0);
+  await page.getByRole('button', { name: 'Clear' }).click();
+  await expect(first).toHaveAttribute('data-id', photos[0]!.id);
+});
+
 test('the quiet navigation reveals About and returns to the same camera', async ({
   page,
   isMobile,

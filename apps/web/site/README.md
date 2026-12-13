@@ -110,6 +110,16 @@ intervals: CSS `zoom` changes the paint resolution and the inverse `scale`
 keeps the same world coordinates. This avoids painting a full-size layer for
 hundreds of tiny prints at 25%.
 
+## Optional visual search
+
+With the [local CPU companion](../../search-local/README.md) enabled, use
+Search in the archive navigation or ⌘K / Ctrl K to describe a photograph.
+Matches appear on the canvas as you type. The previous results stay visible
+until the new ones are ready. Opening a print and returning keeps the query,
+ranking and position. Escape or Clear exits search and restores the original
+camera. Search itself is in-memory; refreshing restores the archive, not the
+query. Without a configured companion the normal site needs no model files.
+
 ## Photo and terrain previews
 
 The existing CLI writes photo ThumbHashes to the public manifest. `/api/photos`
@@ -254,7 +264,7 @@ For a Cloudflare cutover, get explicit approval before each production step:
   The four dusk prints are a static 1200×630 PNG. `/og/<uuid>` looks up an
   archive entry and renders its uncropped JPEG and available settings with
   Next's `ImageResponse`. The Worker caches the result for 24 hours.
-- `/map`, `/timeline`, semantic search, theme controls and analytics
+- `/map`, `/timeline`, the legacy Gemini search, theme controls and analytics
   are not carried over. Unknown
   navigation paths return to the canvas. Review these gaps before cutover.
 - The old CLI's authenticated `POST /api/revalidate` has no equivalent yet.
