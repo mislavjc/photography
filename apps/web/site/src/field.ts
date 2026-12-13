@@ -5,6 +5,8 @@ import { layout } from './collection';
 import { gestures } from './gestures';
 import { decoded } from './placeholder';
 
+type Previews = readonly (HTMLImageElement | undefined)[];
+
 type Print = {
   button: HTMLButtonElement;
   image: HTMLImageElement;
@@ -27,7 +29,7 @@ export function field(
   let world = archive;
   let archiveCamera: Camera | undefined;
   const archivePrints = new Map<number, Print>();
-  let previews: readonly HTMLImageElement[] = [];
+  let previews: Previews = [];
   const mounted = new Map<number, Print>();
   const retained = new Map<number, Print>();
   const pending = new Set<number>();
@@ -238,10 +240,7 @@ export function field(
     cancelAnimationFrame(frame);
     draw();
   }
-  function filter(
-    results?: readonly Photo[],
-    images: readonly HTMLImageElement[] = [],
-  ) {
+  function filter(results?: readonly Photo[], images: Previews = []) {
     if (!results && !archiveCamera) return;
     retained.clear();
     if (!results) {
