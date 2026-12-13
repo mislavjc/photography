@@ -207,7 +207,7 @@ a {
 #search label {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) 9ch;
   grid-template-rows: 44px;
   overflow: clip;
   align-items: center;
@@ -258,12 +258,22 @@ a {
   color: #6c6c6c;
 }
 #search [role='status'] {
-  min-width: 9ch;
+  position: absolute;
+  grid-column: 1 / 2;
+  inset: 0 10px 0 0;
   text-align: right;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
   user-select: none;
+}
+#search [role='status'] span {
+  position: absolute;
+  top: calc(100% - 4px);
+  left: -4px;
+  padding: 1px 4px;
+  background: white;
+  line-height: 16px;
 }
 #search button {
   min-height: 44px;
