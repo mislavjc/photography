@@ -74,13 +74,25 @@ remote R2 reads or visitor latency.
 
 Opening Search sends one same-origin warm request. Initial gallery loads
 and hovering do not. Edits immediately use the existing POST route. During
-startup the private Worker returns 202 for queries. The opening request
-can wait up to two seconds for readiness. A 204 lets the browser retry the
-latest waiting phrase immediately. If that signal is unavailable, the
-browser falls back to 300 ms for four retries, then 700 ms, for up to
-30 seconds. Warm queries never wait for the opening request. Escape and subsequent
-edits cancel it. A 429 keeps the current prints and asks the visitor to try
-later. No search terms or previews are written to Durable Object storage.
+startup the private Worker returns 202 for new queries. The opening request
+can wait up to two seconds for readiness. A 204 releases the latest waiting
+phrase immediately. Otherwise the browser waits 300 ms before each of its
+first four retries, then 700 ms. Only retries carry `Prefer: wait=2`: they
+can wait up to two seconds for the shared startup and then rank, but cannot
+start a sleeping container or extend the reservation. Warm edits never wait
+for the opening request. Escape and distinct edits cancel pending results.
+
+Fresh placement can take more than 30 seconds. The object allows 45 seconds
+for placement, model startup and index verification together, then stops the
+container and backs off for 30 seconds on failure. The browser allows 50
+seconds for a cold query, including retries. The web route still limits each
+individual service request to four seconds. Release the private Worker first
+so the new browser's retries don't renew reservations on an older Worker.
+
+A 429 keeps the current prints. Only the shared reservation limit returns
+`{"limit":"daily"}` and shows the midnight UTC reset. Per-client throttles
+and a full inference queue ask the visitor to try again later. No search
+terms or previews are written to Durable Object storage.
 
 - The public route requires same-origin browser headers, Cloudflare's client
   address and a JSON body up to 1 KiB. These are filters, not authentication.
@@ -90,9 +102,9 @@ later. No search terms or previews are written to Durable Object storage.
 - All requests use **one fixed name** in the EU Durable Object namespace.
   Clients cannot select an instance. One startup is shared; Python admits
   at most four requests including the running inference.
-- The object reserves a minute before starting, extending only the uncovered
-  interval when less than 30 seconds remain. It persists the reservation
-  before startup. An alarm destroys the instance on expiry; the platform's
+- The object reserves a minute before starting. Only a new open or edit can
+  extend the uncovered interval when less than 30 seconds remain. It persists
+  the reservation before startup. An alarm destroys the instance on expiry; the platform's
   inactivity timeout is also set to 30 seconds. The shared allowance is
   1,200 reserved seconds per UTC day. It can run out after 20 isolated
   visits. Failures also consume reservations. This deliberately sacrifices

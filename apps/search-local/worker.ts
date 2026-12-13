@@ -23,7 +23,10 @@ export default {
     const gallery = env.GALLERY.jurisdiction('eu').getByName('archive');
     return gallery.fetch('https://gallery/' + (warm ? 'warm' : 'search'), {
       method: 'POST',
-      headers: warm ? { Prefer: 'wait=2' } : undefined,
+      headers:
+        warm || request.headers.get('Prefer') === 'wait=2'
+          ? { Prefer: 'wait=2' }
+          : undefined,
       body: JSON.stringify(intent),
       signal: request.signal,
     });
@@ -35,7 +38,7 @@ export class GallerySearch extends DurableObject<Env> {
   private loading?: Promise<void>;
   private retryAt = 0;
 
-  private async initialize(container: Container) {
+  private async initialize(container: Container, signal: AbortSignal) {
     const digest = this.env.INDEX_SHA256;
     if (!container.running) {
       container.start({
@@ -46,8 +49,8 @@ export class GallerySearch extends DurableObject<Env> {
       });
     }
     await container.setInactivityTimeout(30_000);
+    signal.throwIfAborted();
     const port = container.getTcpPort(3261);
-    const signal = AbortSignal.timeout(25_000);
     while (!signal.aborted && container.running) {
       const probe = await port
         .fetch('http://model/ready', { signal })
@@ -59,6 +62,7 @@ export class GallerySearch extends DurableObject<Env> {
       if (probe.ok && (await probe.text()) === digest) return;
       if (probe.status !== 503) throw new Error('Unexpected model version');
       const archive = await this.env.INDEX.get(`indexes/${digest}.npz`);
+      signal.throwIfAborted();
       if (!archive || archive.size > 24 * 1024 ** 2)
         throw new Error('Invalid index object');
       const loaded = await port.fetch('http://model/index', {
@@ -72,42 +76,67 @@ export class GallerySearch extends DurableObject<Env> {
     throw new Error('Model startup timed out');
   }
 
+  private async start(container: Container) {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(controller.signal.reason);
+      }, 45_000);
+    });
+    try {
+      await Promise.race([
+        this.initialize(container, controller.signal),
+        timeout,
+      ]);
+      this.ready = true;
+    } catch {
+      this.retryAt = Date.now() + 30_000;
+      console.error('Search startup failed');
+      await container.destroy();
+    } finally {
+      clearTimeout(timer);
+      this.loading = undefined;
+    }
+  }
+
   async fetch(request: Request) {
     const container = this.ctx.container;
     if (!container || Date.now() < this.retryAt) return status(503);
     const storage = this.ctx.storage;
     const previous = storage.kv.get<Budget>('budget');
-    const budget = reserve(Date.now(), previous);
-    if (!budget) return status(429);
-    if (previous !== budget) {
+    const now = Date.now();
+    const warm = new URL(request.url).pathname === '/warm';
+    const wait = request.headers.get('Prefer') === 'wait=2';
+    const budget = reserve(now, previous);
+    if (!budget) return Response.json({ limit: 'daily' }, { status: 429 });
+    if (wait && !warm) {
+      if (
+        !previous ||
+        previous.until <= now + 5_000 ||
+        (!this.loading && !container.running)
+      )
+        return status(503);
+    } else if (previous !== budget) {
       storage.kv.put('budget', budget);
       await storage.setAlarm(budget.until);
     }
     if (!container.running) this.ready = false;
     if (!this.ready) {
       if (!this.loading) {
-        this.loading = this.initialize(container)
-          .then(() => {
-            this.ready = true;
-          })
-          .catch(async () => {
-            this.retryAt = Date.now() + 30_000;
-            console.error('Search startup failed');
-            await container.destroy();
-          })
-          .finally(() => {
-            this.loading = undefined;
-          });
+        this.loading = this.start(container);
         this.ctx.waitUntil(this.loading);
       }
-      if (request.headers.get('Prefer') !== 'wait=2') return status(202);
+      if (!wait) return status(202);
       await Promise.race([
         this.loading,
         new Promise((resolve) => setTimeout(resolve, 2_000)),
       ]);
-      if (!this.ready) return status(202);
+      if (!this.ready) return status(Date.now() < this.retryAt ? 503 : 202);
     }
-    if (new URL(request.url).pathname === '/warm') return status(204);
+    if (warm) return status(204);
+    if (request.signal.aborted) return status(408);
     return container.getTcpPort(3261).fetch('http://model/search', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

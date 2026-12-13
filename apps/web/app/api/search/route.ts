@@ -42,7 +42,13 @@ export async function POST(request: Request) {
           'https://search.internal/',
           {
             ...options,
-            headers: { ...options.headers, 'X-Search-Client': client! },
+            headers: {
+              ...options.headers,
+              'X-Search-Client': client!,
+              ...(request.headers.get('Prefer') === 'wait=2' && {
+                Prefer: 'wait=2',
+              }),
+            },
           },
         )
       : await fetch(`http://127.0.0.1:${port}/search`, options);

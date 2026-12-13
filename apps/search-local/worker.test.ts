@@ -12,6 +12,152 @@ vi.mock('cloudflare:workers', () => ({
 
 const digest = 'a'.repeat(64);
 
+function placement(delay: number) {
+  const sleep = (ms: number) =>
+    new Promise((resolve) => setTimeout(resolve, ms));
+  const port = vi.fn(async (url: string) => {
+    if (url.endsWith('/ready')) return new Response(null, { status: 503 });
+    if (url.endsWith('/index')) {
+      await sleep(1_600);
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({ ids: ['tram'], previews: [] });
+  });
+  const container = {
+    running: false,
+    images: { base: 'model' },
+    start: vi.fn(() => {
+      container.running = true;
+    }),
+    setInactivityTimeout: () => sleep(delay),
+    getTcpPort: () => ({ fetch: port }),
+    destroy: vi.fn(() => {
+      container.running = false;
+    }),
+  };
+  const values = new Map();
+  const storage = {
+    kv: { get: values.get.bind(values), put: values.set.bind(values) },
+    setAlarm: vi.fn(),
+  };
+  const gallery = new GallerySearch(
+    { storage, container, waitUntil: vi.fn() } as never,
+    {
+      INDEX_SHA256: digest,
+      INDEX: { get: async () => ({ size: 5, body: 'index' }) },
+    } as unknown as Env,
+  );
+  const binding = {
+    fetch: (url: string, init: RequestInit) =>
+      gallery.fetch(new Request(url, init)),
+  };
+  const env = {
+    INDEX_SHA256: digest,
+    EDITS: { limit: async () => ({ success: true }) },
+    GALLERY: { jurisdiction: () => ({ getByName: () => binding }) },
+  };
+  const body = '{"query":"tram"}';
+  const search = (retry: boolean, signal?: AbortSignal) =>
+    worker.fetch(
+      new Request('https://private/', {
+        method: 'POST',
+        headers: {
+          'X-Search-Client': 'test',
+          'Content-Length': String(body.length),
+          ...(retry && { Prefer: 'wait=2' }),
+        },
+        body,
+        signal,
+      }),
+      env as unknown as Env,
+    );
+  return { container, gallery, port, search, storage, values };
+}
+
+it('waits through fresh placement without renewing the minute or ranking cancelled input', async () => {
+  vi.useFakeTimers({ now: 0 });
+  try {
+    const { search, values, storage, container, port, gallery } =
+      placement(33_600);
+    expect((await search(false)).status).toBe(202);
+    await vi.advanceTimersByTimeAsync(30_100);
+    const waiting = search(true);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect((await waiting).status).toBe(202);
+    await vi.advanceTimersByTimeAsync(1_300);
+    const stale = new AbortController();
+    const cancelled = search(true, stale.signal);
+    const latest = search(true);
+    stale.abort();
+    await vi.advanceTimersByTimeAsync(1_800);
+    expect((await cancelled).status).toBe(408);
+    expect(await (await latest).json()).toEqual({
+      ids: ['tram'],
+      previews: [],
+    });
+    expect(port.mock.calls.map(([url]) => url)).toEqual([
+      'http://model/ready',
+      'http://model/index',
+      'http://model/search',
+    ]);
+    expect(storage.setAlarm).toHaveBeenCalledExactlyOnceWith(60_000);
+    expect(values.get('budget')).toEqual({
+      day: 0,
+      spent: 60_000,
+      until: 60_000,
+    });
+    await vi.advanceTimersByTimeAsync(24_800);
+    await gallery.alarm();
+    expect(container.destroy).toHaveBeenCalledTimes(1);
+    expect((await search(true)).status).toBe(503);
+    expect(container.start).toHaveBeenCalledTimes(1);
+    expect(storage.setAlarm).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('bounds a stuck placement and ignores late completion during backoff', async () => {
+  vi.useFakeTimers({ now: 0 });
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const { search, container, port } = placement(46_000);
+    expect((await search(false)).status).toBe(202);
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(container.destroy).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect((await search(false)).status).toBe(503);
+    expect(port).not.toHaveBeenCalled();
+    expect(container.start).toHaveBeenCalledTimes(1);
+  } finally {
+    error.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
+it('keeps the covered tail usable, then discloses daily exhaustion until UTC rollover', async () => {
+  vi.useFakeTimers({ now: 0 });
+  try {
+    const { search, container, values, storage, gallery } = placement(0);
+    values.set('budget', { day: 0, spent: 1_200_000, until: 10_000 });
+    expect((await search(false)).status).toBe(202);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect((await search(true)).status).toBe(200);
+    await vi.advanceTimersByTimeAsync(8_000);
+    await gallery.alarm();
+    const denied = await search(false);
+    expect(denied.status).toBe(429);
+    expect(await denied.json()).toEqual({ limit: 'daily' });
+    expect(container.start).toHaveBeenCalledTimes(1);
+    expect(storage.setAlarm).not.toHaveBeenCalled();
+    vi.setSystemTime(86_400_000);
+    expect((await search(false)).status).toBe(202);
+    expect(values.get('budget').spent).toBe(60_000);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('bounds a warm notification without delaying edits or restarting the model', async () => {
   vi.useFakeTimers();
   try {
