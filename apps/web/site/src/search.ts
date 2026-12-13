@@ -22,6 +22,7 @@ export function search(
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const byId = new Map(photos.map((photo) => [photo.id, photo]));
   let request: { query: string; controller: AbortController } | undefined;
+  let warming: Promise<boolean> | undefined;
   let active = false;
   let displayed = '';
   let summary = '';
@@ -38,6 +39,18 @@ export function search(
     clearTimeout(timer);
   }
 
+  function send(
+    intent: { query: string } | { warm: true },
+    signal: AbortSignal,
+  ) {
+    return fetch('/api/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(intent),
+      signal,
+    });
+  }
+
   async function update() {
     const query = input.value.trim();
     if (request?.query === query) return;
@@ -51,21 +64,43 @@ export function search(
       surface.filter();
       return;
     }
-    announce(summary);
-    if (query === displayed) return;
+    if (query === displayed) {
+      announce(summary);
+      return;
+    }
     const controller = new AbortController();
     request = { query, controller };
-    timer = window.setTimeout(
-      () => announce('Searching…'),
-      summary ? 900 : 240,
-    );
+    if (status.textContent !== 'Starting search…') {
+      announce(summary);
+      timer = window.setTimeout(
+        () => announce('Searching…'),
+        summary ? 900 : 240,
+      );
+    }
     try {
-      const response = await fetch('/api/search', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query }),
-        signal: controller.signal,
-      });
+      const deadline = performance.now() + 30_000;
+      let response = await send({ query }, controller.signal);
+      let retries = 0;
+      while (response.status === 202) {
+        if (controller.signal.aborted) return;
+        if (performance.now() >= deadline) throw new Error();
+        clearTimeout(timer);
+        announce('Starting search…');
+        if (warming && (await warming)) {
+          if (controller.signal.aborted) return;
+          warming = undefined;
+        } else {
+          const delay = retries++ < 4 ? 300 : 700;
+          await new Promise((resolve) => setTimeout(resolve, delay));
+        }
+        if (controller.signal.aborted) return;
+        if (performance.now() >= deadline) throw new Error();
+        response = await send({ query }, controller.signal);
+      }
+      if (response.status === 429) {
+        if (!controller.signal.aborted) announce('Try again later');
+        return;
+      }
       if (!response.ok) throw new Error();
       const { ids, previews }: Matches = await response.json();
       const results = ids.map((id) => {
@@ -105,6 +140,14 @@ export function search(
   const open = (event?: MouseEvent) => {
     if (canvas.inert) return;
     transition?.cancel();
+    if (!active && panel.dataset.prewarm === '1')
+      warming = send(
+        { warm: true },
+        AbortSignal.any?.([signal, AbortSignal.timeout(3_000)]) ?? signal,
+      ).then(
+        (response) => response.status === 204,
+        () => false,
+      );
     active = true;
     surface.stop();
     title.hidden = true;

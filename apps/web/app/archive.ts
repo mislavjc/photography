@@ -41,7 +41,8 @@ async function firstRow(request: Request) {
 }
 
 export async function archive(request: Request, id?: string) {
-  const search = !!process.env.PHOTO_SEARCH_PORT;
+  const cloud = process.env.PHOTO_SEARCH_ENABLED === '1';
+  const search = cloud || !!process.env.PHOTO_SEARCH_PORT;
   const image = id && (await firstImage(id, 960));
   const row =
     new URL(request.url).pathname === '/' ? await firstRow(request) : [];
@@ -70,7 +71,7 @@ export async function archive(request: Request, id?: string) {
           </button>`}
         </nav>
         ${search &&
-        html`<search id="search" hidden>
+        html`<search id="search" data-prewarm="${cloud ? '1' : '0'}" hidden>
           <label>
             <input
               type="search"

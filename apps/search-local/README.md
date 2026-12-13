@@ -1,6 +1,8 @@
 # Visual search on a local CPU
 
 Optional companion to `apps/web`, independent of the old search Worker.
+For the separately gated Cloudflare path, see [Containers](CONTAINERS.md).
+In local mode:
 Nothing is published to R2, and no API key, remote embedding service or
 vector database is used. The web app omits search when `PHOTO_SEARCH_PORT`
 is unset. The Python service is for local use behind the web app, not a
@@ -49,7 +51,7 @@ WebP previews. The browser decodes the initial prints before replacing the
 current canvas. Higher-resolution variants load after typing pauses. Requests
 and responses aren't cached, and `Server-Timing` exposes queue and rank times
 separately from transport, decoding and painting. Queries are not logged by
-the service. Do not expose its loopback port or enable this on a Worker.
+the service. Do not expose its loopback port or set `PHOTO_SEARCH_PORT` on a Worker.
 
 Run `.venv/bin/python -m unittest` here for ranking and request tests.
 `CHROMIUM_PATH=/path/to/chromium pnpm --filter web test:e2e` from the repo

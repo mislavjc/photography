@@ -1,0 +1,42 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "photography-search-private",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-08",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 0.01,
+    "traces": { "enabled": true, "head_sampling_rate": 0.01 }
+  },
+  "vars": { "INDEX_SHA256": "disabled" },
+  "r2_buckets": [
+    { "binding": "INDEX", "bucket_name": "photography-search-index" }
+  ],
+  "ratelimits": [
+    {
+      "name": "EDITS",
+      "namespace_id": "326201",
+      "simple": { "limit": 180, "period": 60 }
+    },
+    {
+      "name": "OPENS",
+      "namespace_id": "326202",
+      "simple": { "limit": 6, "period": 60 }
+    }
+  ],
+  "containers": [
+    {
+      "class_name": "GallerySearch",
+      "scheduling_policy": "durable_object",
+      "images": { "base": { "dockerfile": "./Dockerfile" } }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "GALLERY", "class_name": "GallerySearch" }]
+  },
+  "exports": {
+    "GallerySearch": { "type": "durable-object", "storage": "sqlite" }
+  }
+}

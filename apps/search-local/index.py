@@ -34,8 +34,11 @@ def download(url):
             time.sleep(2**attempt)
 
 
-def weights(folder):
+def weights(folder, *, text_only=False):
+    folder.mkdir(parents=True, exist_ok=True)
     for name, digest in FILES.items():
+        if text_only and name == "onnx/vision_model.onnx":
+            continue
         target = folder / Path(name).name
         if not target.exists():
             target.write_bytes(download(f"{MODEL}/{name}"))
@@ -62,7 +65,6 @@ def build(folder, manifest):
     ids = [str(UUID(p["id"])) for p in json.loads(download(manifest))]
     if not ids or len(ids) != len(set(ids)):
         raise ValueError("Expected distinct photo IDs")
-    folder.mkdir(parents=True, exist_ok=True)
     weights(folder)
     options = ort.SessionOptions()
     options.intra_op_num_threads = 4
@@ -95,6 +97,10 @@ def build(folder, manifest):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("folder", type=Path)
+    parser.add_argument("--text-only", action="store_true")
     parser.add_argument("--manifest", default="https://photos.mislavjc.com/api/photos")
     args = parser.parse_args()
-    build(args.folder, args.manifest)
+    if args.text_only:
+        weights(args.folder, text_only=True)
+    else:
+        build(args.folder, args.manifest)
