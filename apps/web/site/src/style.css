@@ -188,9 +188,24 @@ a {
   max-width: 392px;
   align-items: center;
   gap: 2px;
-  filter: drop-shadow(0 0 1px white) drop-shadow(0 0 0.6px white);
+}
+#search::before {
+  content: '';
+  position: absolute;
+  inset: calc(-12px - env(safe-area-inset-top)) -96px -44px
+    calc(-32px - env(safe-area-inset-left));
+  z-index: -2;
+  pointer-events: none;
+  background: linear-gradient(to top, transparent, #fff9 62px, #fffd);
+  mask-image: linear-gradient(to left, transparent, black 96px);
+  opacity: 0;
+  transition: opacity 150ms ease-out;
+}
+#search[data-overlap]::before {
+  opacity: 1;
 }
 #search label {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: 44px;
@@ -200,6 +215,18 @@ a {
   padding: 0 10px;
   margin-left: -10px;
   cursor: text;
+}
+#search label::before {
+  content: '';
+  position: absolute;
+  inset: 7px 0;
+  z-index: -1;
+  background: #fafafa;
+  border-radius: 3px;
+  pointer-events: none;
+}
+#search label:focus-within::before {
+  background: #f4f4f4;
 }
 #search input {
   min-width: 0;
@@ -228,7 +255,7 @@ a {
 }
 #search input::placeholder,
 #search [role='status'] {
-  color: #444;
+  color: #6c6c6c;
 }
 #search [role='status'] {
   min-width: 9ch;
@@ -723,6 +750,7 @@ a {
 }
 @media (prefers-reduced-motion: reduce) {
   #find,
+  #search::before,
   #search button,
   #frame::before,
   #detail.fitting #frame:focus-visible,

@@ -803,6 +803,41 @@ test('search keeps controls still and restores mounted prints without motion', a
   await expect(title).toHaveCSS('opacity', '1');
 });
 
+test('search fades the top edge only while prints cross the controls', async ({
+  page,
+}) => {
+  await page.route('**/api/search', (route) =>
+    route.fulfill({
+      json: { ids: photos.map((photo) => photo.id), previews: [] },
+    }),
+  );
+  await page.goto('/');
+  await page.locator('.print').first().waitFor();
+  await page.keyboard.press('Control+k');
+  await page.getByRole('searchbox').fill('sunrise');
+  const panel = page.locator('#search');
+  const opacity = () =>
+    panel.evaluate((el) => getComputedStyle(el, '::before').opacity);
+  await expect(panel.getByRole('status')).toHaveText('48 photos');
+  await expect(panel).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect.poll(opacity).toBe('0');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(opacity).toBe('1');
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(opacity).toBe('0');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(opacity).toBe('1');
+  expect(
+    await panel.evaluate(
+      (el) => getComputedStyle(el, '::before').transitionDuration,
+    ),
+  ).toBe('0s');
+  await page.keyboard.press('Escape');
+  await expect(panel).not.toHaveAttribute('data-overlap');
+});
+
 test('cold search warms only on intent, retries the latest phrase and stops on Escape', async ({
   page,
 }) => {
