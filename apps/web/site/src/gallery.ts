@@ -237,7 +237,7 @@ export function gallery(
     routes ? savedCamera(history.state?.camera) : undefined,
     routes ? moved : undefined,
   );
-  const finder = search(photos, surface, canvas, signal);
+  const finder = search(photos, surface, canvas, reveal, signal);
   function shortcuts(photo: Photo) {
     const others = neighbours(photos, photo).slice(0, phone.matches ? 3 : 4);
     sequence = phone.matches ? [photo, ...others] : [];

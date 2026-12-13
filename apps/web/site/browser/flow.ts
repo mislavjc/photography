@@ -686,6 +686,48 @@ test('search ranks live, stays on return from a related photo and restores the a
   await expect(first).toHaveAttribute('data-id', photos[0]!.id);
 });
 
+test('search keeps controls still and restores mounted prints without motion', async ({
+  page,
+  isMobile,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.route('**/api/search', (route) => {
+    const { query } = route.request().postDataJSON();
+    const ids = photos.slice(0, query === 'tram' ? 12 : 1).map((p) => p.id);
+    return route.fulfill({ json: { ids, previews: [] } });
+  });
+  await page.goto('/');
+  const original = await page.locator('.print').first().elementHandle();
+  const find = page.getByRole('button', { name: 'Search' });
+  if (isMobile) await find.tap();
+  else await find.click();
+  const input = page.getByRole('searchbox');
+  const status = page.locator('#search [role=status]');
+  await expect(input).toBeFocused();
+  expect(
+    await page.locator('#search').evaluate((el) => el.getAnimations().length),
+  ).toBe(0);
+  const field = await input.boundingBox();
+  const button = page.locator('#search button');
+  const position = await button.boundingBox();
+  expect(position?.height).toBeGreaterThanOrEqual(44);
+  expect(position?.width).toBeGreaterThanOrEqual(44);
+  await input.fill('tram');
+  await expect(status).toHaveText('12 photos');
+  await input.fill('rainy tram');
+  await expect(status).toHaveText('1 photo');
+  expect(await input.boundingBox()).toEqual(field);
+  expect(await button.boundingBox()).toEqual(position);
+  if (isMobile) await button.tap();
+  else await button.click();
+  await expect(input).toBeHidden();
+  expect(await original?.evaluate((el) => el.isConnected)).toBe(true);
+  await page.keyboard.press('Control+k');
+  await expect(input).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(find).toBeFocused();
+});
+
 test('pending, failed and cancelled searches cannot replace the wrong prints', async ({
   page,
 }) => {

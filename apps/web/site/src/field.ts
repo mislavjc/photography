@@ -26,6 +26,7 @@ export function field(
   const archive = layout(photos, viewport.clientWidth);
   let world = archive;
   let archiveCamera: Camera | undefined;
+  const archivePrints = new Map<number, Print>();
   let previews: readonly HTMLImageElement[] = [];
   const mounted = new Map<number, Print>();
   const retained = new Map<number, Print>();
@@ -94,18 +95,21 @@ export function field(
   }
   function mount(index: number, photo: Photo) {
     let print = retained.get(index);
+    const position = !print || archiveCamera;
     if (print) retained.delete(index);
     else {
       const button = create(photo, previews[index]);
+      const image = button.querySelector('img')!;
+      print = { button, image, width: image.dataset.photo ? 160 : 0 };
+    }
+    if (position) {
       const { x, y, w, h } = world.prints[index]!;
-      Object.assign(button.style, {
+      Object.assign(print.button.style, {
         left: `${x}px`,
         top: `${y}px`,
         width: `${w}px`,
         height: `${h}px`,
       });
-      const image = button.querySelector('img')!;
-      print = { button, image, width: image.dataset.photo ? 160 : 0 };
     }
     mounted.set(index, print);
     layer.append(print.button);
@@ -239,6 +243,19 @@ export function field(
     images: readonly HTMLImageElement[] = [],
   ) {
     if (!results && !archiveCamera) return;
+    retained.clear();
+    if (!results) {
+      for (const [index, print] of archivePrints) retained.set(index, print);
+      archivePrints.clear();
+    } else if (!archiveCamera) {
+      for (const [index, print] of mounted) archivePrints.set(index, print);
+    } else {
+      for (const [index, print] of mounted) {
+        const nextIndex = results.indexOf(photos[index]!);
+        if (nextIndex >= 0 && !print.image.src.startsWith('data:'))
+          retained.set(nextIndex, print);
+      }
+    }
     const next = results ? home : archiveCamera!;
     archiveCamera = results ? (archiveCamera ?? camera) : undefined;
     photos = results ?? all;
@@ -249,7 +266,6 @@ export function field(
     region = '';
     pending.clear();
     mounted.clear();
-    retained.clear();
     layer.replaceChildren();
     clearTimeout(scaleTimer);
     scaleTimer = 0;

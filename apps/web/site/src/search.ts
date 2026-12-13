@@ -7,6 +7,7 @@ export function search(
   photos: readonly Photo[],
   surface: ReturnType<typeof field>,
   canvas: HTMLElement,
+  reveal: () => void,
   signal: AbortSignal,
 ) {
   const panel = document.querySelector<HTMLElement>('#search');
@@ -18,12 +19,18 @@ export function search(
   const input = panel.querySelector('input')!;
   const clear = panel.querySelector('button')!;
   const status = panel.querySelector<HTMLElement>('[role=status]')!;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const byId = new Map(photos.map((photo) => [photo.id, photo]));
   let request: AbortController | undefined;
   let active = false;
   let displayed = '';
   let summary = '';
   let timer = 0;
+  let transition: Animation | undefined;
+
+  function announce(message: string) {
+    if (status.textContent !== message) status.textContent = message;
+  }
 
   function cancel() {
     request?.abort();
@@ -34,20 +41,23 @@ export function search(
   async function update() {
     cancel();
     const query = input.value.trim();
-    clear.textContent = query ? 'Clear' : 'Cancel';
-    status.textContent = summary;
+    const action = query ? 'Clear' : 'Cancel';
+    if (clear.textContent !== action) clear.textContent = action;
     if (!query) {
       displayed = '';
-      summary = status.textContent = '';
+      summary = '';
+      announce('');
       surface.filter();
       return;
     }
+    announce(summary);
     if (query === displayed) return;
     const controller = new AbortController();
     request = controller;
-    timer = window.setTimeout(() => {
-      status.textContent = 'Searching…';
-    }, 180);
+    timer = window.setTimeout(
+      () => announce('Searching…'),
+      summary ? 900 : 240,
+    );
     try {
       const response = await fetch('/api/search', {
         method: 'POST',
@@ -72,11 +82,11 @@ export function search(
       surface.filter(results, images);
       displayed = query;
       summary = results.length
-        ? `${results.length} closest`
+        ? `${results.length} ${results.length === 1 ? 'photo' : 'photos'}`
         : 'No close matches';
-      status.textContent = summary;
+      announce(summary);
     } catch {
-      if (!controller.signal.aborted) status.textContent = 'Search unavailable';
+      if (!controller.signal.aborted) announce('Search unavailable');
     } finally {
       if (request === controller) {
         clearTimeout(timer);
@@ -85,17 +95,27 @@ export function search(
     }
   }
 
-  const open = () => {
+  const open = (event?: MouseEvent) => {
     if (canvas.inert) return;
+    transition?.cancel();
     active = true;
     surface.stop();
     title.hidden = true;
     panel.hidden = false;
     input.focus({ preventScroll: true });
     input.select();
+    if (event?.detail && !reduced.matches)
+      transition = panel.animate(
+        [
+          { opacity: 0, transform: 'translateY(-3px)' },
+          { opacity: 1, transform: 'none' },
+        ],
+        { duration: 150, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+      );
   };
 
-  const close = () => {
+  const close = (event?: MouseEvent) => {
+    transition?.cancel();
     cancel();
     active = false;
     displayed = input.value = '';
@@ -106,7 +126,13 @@ export function search(
     heading.textContent = 'All photos';
     back.setAttribute('aria-label', '← All photos');
     surface.filter();
-    find.focus({ preventScroll: true });
+    reveal();
+    if (!event?.detail) find.focus({ preventScroll: true });
+    else if (!reduced.matches)
+      transition = title.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: 110,
+        easing: 'ease-out',
+      });
   };
 
   find.querySelector('span')!.textContent = /Mac/.test(navigator.platform)
@@ -158,7 +184,7 @@ export function search(
       back.setAttribute('aria-label', `← ${label}`);
       cancel();
       input.value = displayed;
-      status.textContent = summary;
+      announce(summary);
       clear.textContent = displayed ? 'Clear' : 'Cancel';
     },
   };

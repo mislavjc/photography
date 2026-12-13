@@ -70,16 +70,18 @@ export async function archive(request: Request, id?: string) {
         </nav>
         ${search &&
         html`<search id="search" hidden>
-          <input
-            type="search"
-            aria-label="Search photos"
-            placeholder="Describe a photo"
-            maxlength="160"
-            autocomplete="off"
-            autocapitalize="off"
-            spellcheck="false"
-          />
-          <span role="status"></span>
+          <label>
+            <input
+              type="search"
+              aria-label="Search photos"
+              placeholder="Describe a photo"
+              maxlength="160"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+            />
+            <span role="status"></span>
+          </label>
           <button type="button">Cancel</button>
         </search>`}
         <section id="canvas" aria-label="All photos" tabindex="0">
