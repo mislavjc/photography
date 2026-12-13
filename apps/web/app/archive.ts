@@ -76,14 +76,15 @@ export async function archive(request: Request, id?: string) {
             <input
               type="search"
               aria-label="Search photos"
+              aria-describedby="search-status"
               placeholder="Describe a photo"
               maxlength="160"
               autocomplete="off"
               autocapitalize="off"
               spellcheck="false"
             />
-            <span role="status"></span>
           </label>
+          <span id="search-status" role="status"></span>
           <button type="button">Cancel</button>
         </search>`}
         <section id="canvas" aria-label="All photos" tabindex="0">

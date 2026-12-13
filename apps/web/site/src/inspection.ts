@@ -43,18 +43,25 @@ export function inspection(
     for (const control of controls) control.inert = false;
   }
 
-  function begin() {
+  function begin(keyboard = false) {
     if (photo) return true;
     const url = source();
     if (!url) return false;
-    stopSwipe();
     const image = frame.querySelector('img')!;
-    for (const motion of image.getAnimations()) motion.finish();
+    const rendered = keyboard ? undefined : image.getBoundingClientRect();
+    stopSwipe();
+    for (const motion of image.getAnimations()) motion.cancel();
     photo = image;
     bounds = image.getBoundingClientRect();
     width = detail.clientWidth;
     height = detail.clientHeight;
     view = { x: bounds.x, y: bounds.y, zoom: 1 };
+    if (rendered)
+      paint({
+        x: rendered.x,
+        y: rendered.y,
+        zoom: rendered.width / bounds.width,
+      });
     detail.classList.add('inspecting');
     frame.setAttribute('aria-label', 'Fit photo');
     frame.setAttribute('aria-keyshortcuts', 'Escape 0');
@@ -134,18 +141,18 @@ export function inspection(
   function magnify(from: Point, factor: number, smooth = true, to = from) {
     if (target?.zoom === 1 && factor <= 1) return;
     const start = smooth && target && target.zoom > 1 ? target : view;
-    change(move(start, from, to, factor, 16), smooth);
+    change(move(start, from, to, factor / Math.min(1, start.zoom), 16), smooth);
   }
 
   function toggle(point?: Point) {
     if (photo) return fit();
-    if (!begin()) return;
+    if (!begin(!point)) return;
     const anchor = point ?? {
       x: bounds.x + bounds.width / 2,
       y: bounds.y + bounds.height / 2,
     };
     const cover = Math.max(width / bounds.width, height / bounds.height);
-    magnify(anchor, Math.max(4, cover * 1.4));
+    magnify(anchor, Math.max(4, cover * 1.4), !!point);
   }
 
   const point = (event: MouseEvent) => ({ x: event.clientX, y: event.clientY });
@@ -212,7 +219,7 @@ export function inspection(
     frame.classList.remove('dragging');
     const start = down;
     down = undefined;
-    if (photo && view.zoom === 1) return reset();
+    if (photo && view.zoom <= 1) return reset();
     if (event.type !== 'pointerup' || !start || distance(start, event) > 8)
       return;
     if (photo || event.pointerType !== 'touch') return toggle(point(event));
@@ -296,9 +303,9 @@ export function inspection(
     const plus = key === '+' || key === '=';
     if (!photo && !plus) return false;
     if (plus || key === '-') {
-      if (!begin()) return false;
+      if (!begin(true)) return false;
       const center = { x: detail.clientWidth / 2, y: detail.clientHeight / 2 };
-      magnify(center, plus ? 1.5 : 1 / 1.5);
+      magnify(center, plus ? 1.5 : 1 / 1.5, false);
     } else if (key === 'Escape' || key === '0') fit();
     else if (key.startsWith('Arrow')) {
       const dx = key === 'ArrowLeft' ? 80 : key === 'ArrowRight' ? -80 : 0;

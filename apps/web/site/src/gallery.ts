@@ -353,6 +353,7 @@ export function gallery(
     const previous = current;
     const switching = previous !== undefined;
     const mobile = switching && phone.matches;
+    const fromRail = mobile && related.contains(source);
     const old = frame.querySelector('img');
     const thumbnail = source.querySelector('img')!;
     const from = thumbnail.getBoundingClientRect();
@@ -367,7 +368,7 @@ export function gallery(
       reveal('photo');
       detail.hidden = false;
     }
-    if (mobile && related.contains(source) && sequence.includes(photo)) {
+    if (fromRail && sequence.includes(photo)) {
       const replacement = print(previous, true);
       if (old?.naturalWidth) replacement.querySelector('img')!.src = old.src;
       source.replaceWith(replacement);
@@ -390,14 +391,18 @@ export function gallery(
     }
     hero.alt = describe(photo);
     frame.setAttribute('aria-description', hero.alt);
-    if (!mobile || !animate) slides.reset();
     if (hero !== cover) frame.replaceChildren(hero);
+    fit(hero, photo);
+    if (fromRail && !shift && hero.getBoundingClientRect().bottom <= 0) {
+      detail.scrollTop = 0;
+      animate = false;
+    }
+    if (!mobile || !animate) slides.reset();
     const duration = mobile ? (shift ? 200 : 180) : switching ? 300 : 400;
     const timing = { duration, easing: 'cubic-bezier(.22,.64,.22,1)' };
     if (switching)
       engraving.getAnimations().forEach((animation) => animation.cancel());
     instruments(photo, switching && animate ? timing : undefined);
-    fit(hero, photo);
     back.focus({ preventScroll: true });
     if (animate && mobile && old) {
       slides.change(hero, old, shift, timing);
@@ -433,6 +438,8 @@ export function gallery(
   }
   function close(animate: boolean) {
     if (!current || returning) return;
+    const hero = frame.querySelector('img')!;
+    const start = hero.getBoundingClientRect();
     zoom.reset();
     surface.resume();
     if (!origin.isConnected) {
@@ -443,7 +450,6 @@ export function gallery(
     finder?.show('returning');
     slides.reset();
     relief.stop();
-    const hero = frame.querySelector('img')!;
     const target = surface.button(current);
     const finish = () => {
       current = undefined;
@@ -463,7 +469,6 @@ export function gallery(
       finish();
       return;
     }
-    const start = hero.getBoundingClientRect();
     const end = surface.bounds(current) ?? origin.getBoundingClientRect();
     const backdrop = getComputedStyle(canvas).opacity;
     const opacities = controls.map(

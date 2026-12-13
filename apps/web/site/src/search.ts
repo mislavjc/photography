@@ -26,13 +26,25 @@ export function search(
   let warming: Promise<boolean> | undefined;
   let active = false;
   let displayed = '';
-  let summary = '';
+  let count: number | undefined;
   let timer = 0;
   let expiry = 0;
   let transition: Animation | undefined;
 
-  function announce(message: string) {
-    if (status.textContent !== message) status.textContent = message;
+  function announce(message: string, inline = false) {
+    if (status.textContent === message) return;
+    if (!message || inline) status.textContent = message;
+    else {
+      const note = document.createElement('span');
+      note.textContent = message;
+      status.replaceChildren(note);
+    }
+  }
+
+  function summary() {
+    if (count === undefined) announce('');
+    else if (count === 0) announce('No close matches');
+    else announce(`${count} ${count === 1 ? 'photo' : 'photos'}`, true);
   }
 
   function cancel() {
@@ -66,13 +78,13 @@ export function search(
     if (clear.textContent !== action) clear.textContent = action;
     if (!query) {
       displayed = '';
-      summary = '';
+      count = undefined;
       announce('');
       surface.filter();
       return;
     }
     if (query === displayed) {
-      announce(summary);
+      summary();
       return;
     }
     const controller = new AbortController();
@@ -81,10 +93,10 @@ export function search(
       status.textContent !== 'Starting search…' &&
       status.textContent !== 'Still starting…'
     ) {
-      announce(summary);
+      summary();
       timer = window.setTimeout(
-        () => announce('Searching…'),
-        summary ? 900 : 240,
+        () => announce('Searching…', true),
+        count === undefined ? 240 : 900,
       );
     }
     try {
@@ -146,10 +158,8 @@ export function search(
       if (controller.signal.aborted) return;
       surface.filter(results, images);
       displayed = query;
-      summary = results.length
-        ? `${results.length} ${results.length === 1 ? 'photo' : 'photos'}`
-        : 'No close matches';
-      announce(summary);
+      count = results.length;
+      summary();
     } catch {
       if (!controller.signal.aborted) announce('Search unavailable');
     } finally {
@@ -193,7 +203,8 @@ export function search(
     cancel();
     active = false;
     displayed = input.value = '';
-    summary = status.textContent = '';
+    count = undefined;
+    announce('');
     clear.textContent = 'Cancel';
     panel.hidden = true;
     if (!event) title.classList.add('quiet');
@@ -270,7 +281,7 @@ export function search(
       back.setAttribute('aria-label', `← ${label}`);
       cancel();
       input.value = displayed;
-      announce(summary);
+      summary();
       clear.textContent = displayed ? 'Clear' : 'Cancel';
     },
   };

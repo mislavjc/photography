@@ -838,6 +838,48 @@ test('search fades the top edge only while prints cross the controls', async ({
   await expect(panel).not.toHaveAttribute('data-overlap');
 });
 
+test('delayed search messages leave the caret, field and Clear target in place', async ({
+  page,
+}) => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/api/search', async (route) => {
+    await pending;
+    return route.fulfill({ status: 429, json: { limit: 'daily' } });
+  });
+  await page.goto('/');
+  await page.locator('.print').first().waitFor();
+  await page.keyboard.press('Control+k');
+  const input = page.getByRole('searchbox');
+  const status = page.locator('#search [role=status]');
+  const clear = page.getByRole('button', { name: 'Clear' });
+  const phrase = 'sunlight through the trees by the river '.repeat(3);
+  await input.fill(phrase);
+  await expect(status).toHaveText('Searching…');
+  const field = (await input.boundingBox())!;
+  const target = (await clear.boundingBox())!;
+  const scroll = await input.evaluate((el) => el.scrollLeft);
+  expect(scroll).toBeGreaterThan(0);
+  const text = await status.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getBoundingClientRect().right;
+  });
+  expect(text).toBeLessThan(target.x);
+  release();
+  await expect(status).toHaveText('Daily limit · resets 00:00 UTC');
+  await expect(input).toHaveAccessibleDescription(
+    'Daily limit · resets 00:00 UTC',
+  );
+  expect((await status.locator('span').boundingBox())!.y).toBeGreaterThan(
+    field.y + field.height / 2,
+  );
+  await expect(input).toBeFocused();
+  expect(await input.boundingBox()).toEqual(field);
+  expect(await clear.boundingBox()).toEqual(target);
+  expect(await input.evaluate((el) => el.scrollLeft)).toBe(scroll);
+});
+
 test('cold search warms only on intent, retries the latest phrase and stops on Escape', async ({
   page,
 }) => {
@@ -1341,6 +1383,93 @@ test('related photos turn only changed markings and reverse from the visible ang
   ).toBe(0);
 });
 
+test('browser Back starts at the current inspection pose and lands on the print', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const print = page.locator('.print').first();
+  const original = (await print.boundingBox())!;
+  await print.click();
+  await page.keyboard.press('+');
+  await page.keyboard.press('+');
+  await page.keyboard.press('ArrowRight');
+  const photo = page.locator('#frame img');
+  const inspected = (await photo.boundingBox())!;
+  await page.evaluate(() => {
+    window.addEventListener(
+      'popstate',
+      () => {
+        const flight = document
+          .querySelector('#frame img')!
+          .getAnimations()[0]!;
+        flight.pause();
+        flight.currentTime = 0;
+      },
+      { once: true },
+    );
+  });
+  await page.goBack();
+  const start = (await photo.boundingBox())!;
+  const end = await photo.evaluate((el) => {
+    const flight = el.getAnimations()[0]!;
+    flight.currentTime = Number(flight.effect!.getTiming().duration);
+    const { x, y, width, height } = el.getBoundingClientRect();
+    flight.finish();
+    return { x, y, width, height };
+  });
+  for (const key of ['x', 'y', 'width', 'height'] as const) {
+    expect(start[key]).toBeCloseTo(inspected[key], 2);
+    expect(end[key]).toBeCloseTo(original[key], 2);
+  }
+  await expect(print).toBeFocused();
+});
+
+test('early keyboard and pointer zoom interrupt opening without a fitted frame', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const print = page.locator('.print').first();
+  for (const key of [true, false]) {
+    const { fitted, opening, interrupted } = await print.evaluate(
+      (button: HTMLButtonElement, key) => {
+        button.click();
+        const image = document.querySelector<HTMLImageElement>('#frame img')!;
+        const flight = image.getAnimations()[0]!;
+        flight.pause();
+        flight.currentTime = 400;
+        const fitted = image.getBoundingClientRect().width;
+        flight.currentTime = 70;
+        const r = image.getBoundingClientRect();
+        if (key)
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: '+' }));
+        else
+          image.dispatchEvent(
+            new WheelEvent('wheel', {
+              bubbles: true,
+              cancelable: true,
+              clientX: r.left + r.width / 2,
+              clientY: r.top + r.height / 2,
+              deltaY: -160,
+            }),
+          );
+        return {
+          fitted,
+          opening: r.width,
+          interrupted: image.getBoundingClientRect().width,
+        };
+      },
+      key,
+    );
+    expect(opening).toBeLessThan(fitted);
+    expect(interrupted).toBeCloseTo(key ? fitted * 1.5 : opening, 2);
+    await expect
+      .poll(async () => (await page.locator('#frame img').boundingBox())!.width)
+      .toBeGreaterThan(fitted);
+    await page.goBack();
+    await expect(print).toBeFocused();
+  }
+});
+
 test('inspect a print without navigating or moving its gallery', async ({
   page,
   isMobile,
@@ -1626,6 +1755,26 @@ test('touch browsing keeps the same rail, frame and return path across orientati
   await page.goBack();
   await expect(page).toHaveURL('/');
   await expect(source).toBeFocused();
+});
+
+test('an offscreen related choice reveals the new photo immediately in landscape', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.goto(`/photo/${photos[1]!.id}`);
+  const related = page.locator('#related button').first();
+  const next = await related.getAttribute('data-id');
+  const detail = page.locator('#detail');
+  await detail.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  const frame = page.locator('#frame');
+  await expect(frame).not.toBeInViewport();
+  await related.tap();
+  await expect(page).toHaveURL(`/photo/${next}`);
+  expect(await detail.evaluate((el) => el.scrollTop)).toBe(0);
+  expect(await frame.locator('img').count()).toBe(1);
+  await expect(frame).toBeInViewport({ ratio: 1 });
 });
 
 test('vertical touch input over a photo still scrolls the detail', async ({
