@@ -21,7 +21,7 @@ export function search(
   const status = panel.querySelector<HTMLElement>('[role=status]')!;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const byId = new Map(photos.map((photo) => [photo.id, photo]));
-  let request: AbortController | undefined;
+  let request: { query: string; controller: AbortController } | undefined;
   let active = false;
   let displayed = '';
   let summary = '';
@@ -33,14 +33,15 @@ export function search(
   }
 
   function cancel() {
-    request?.abort();
+    request?.controller.abort();
     request = undefined;
     clearTimeout(timer);
   }
 
   async function update() {
-    cancel();
     const query = input.value.trim();
+    if (request?.query === query) return;
+    cancel();
     const action = query ? 'Clear' : 'Cancel';
     if (clear.textContent !== action) clear.textContent = action;
     if (!query) {
@@ -53,7 +54,7 @@ export function search(
     announce(summary);
     if (query === displayed) return;
     const controller = new AbortController();
-    request = controller;
+    request = { query, controller };
     timer = window.setTimeout(
       () => announce('Searching…'),
       summary ? 900 : 240,
@@ -72,12 +73,18 @@ export function search(
         if (!photo) throw new Error();
         return photo;
       });
-      const images = previews.map((src) => {
-        const image = new Image();
-        image.src = `data:image/webp;base64,${src}`;
-        return image;
-      });
-      await Promise.all(images.map((image) => image.decode()));
+      const images = await Promise.all(
+        previews.map(async (src) => {
+          const image = new Image();
+          image.src = `data:image/webp;base64,${src}`;
+          try {
+            await image.decode();
+            return image;
+          } catch {
+            return undefined;
+          }
+        }),
+      );
       if (controller.signal.aborted) return;
       surface.filter(results, images);
       displayed = query;
@@ -88,7 +95,7 @@ export function search(
     } catch {
       if (!controller.signal.aborted) announce('Search unavailable');
     } finally {
-      if (request === controller) {
+      if (request?.controller === controller) {
         clearTimeout(timer);
         request = undefined;
       }

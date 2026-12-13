@@ -803,6 +803,72 @@ test('search keeps controls still and restores mounted prints without motion', a
   await expect(title).toHaveCSS('opacity', '1');
 });
 
+test('search only cancels a pending query for distinct input or composition', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.locator('.print').first().waitFor();
+  await page.keyboard.press('Meta+k');
+  const events = await page
+    .getByRole('searchbox')
+    .evaluate((input: HTMLInputElement) => {
+      const log: string[] = [];
+      window.fetch = async (_, init) => {
+        const { query } = JSON.parse(init!.body as string);
+        log.push(query);
+        init!.signal!.addEventListener('abort', () =>
+          log.push(`abort ${query}`),
+        );
+        return new Response(JSON.stringify({ ids: [], previews: [] }));
+      };
+      function type(value: string, isComposing = false) {
+        input.value = value;
+        input.dispatchEvent(new InputEvent('input', { isComposing }));
+      }
+      type('blue');
+      type('blue ');
+      type('blues');
+      type('青', true);
+      input.dispatchEvent(new CompositionEvent('compositionend'));
+      type('青');
+      return log;
+    });
+  expect(events).toEqual(['blue', 'abort blue', 'blues', 'abort blues', '青']);
+});
+
+test('search keeps ranked previews in place when one fails to decode', async ({
+  page,
+}) => {
+  const ids = [photos[14]!.id, photos[7]!.id];
+  await page.route('**/variants/**', (route) => route.abort());
+  await page.goto('/');
+  await page.locator('.print').first().waitFor();
+  const preview = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = 'steelblue';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/webp');
+  });
+  await page.route('**/api/search', (route) =>
+    route.fulfill({
+      json: { ids, previews: ['broken', preview.split(',')[1]] },
+    }),
+  );
+  await page.keyboard.press('Meta+k');
+  await page.getByRole('searchbox').fill('blue');
+  await expect(page.locator('#search [role=status]')).toHaveText('2 photos');
+  const prints = page.locator('.print');
+  expect(
+    await prints.evaluateAll((els) => els.map((el) => el.dataset.id)),
+  ).toEqual(ids);
+  await expect(prints.first().locator('img')).toHaveAttribute(
+    'src',
+    /^data:image\/png/,
+  );
+  await expect(prints.last().locator('img')).toHaveAttribute('src', preview);
+});
+
 test('pending, failed and cancelled searches cannot replace the wrong prints', async ({
   page,
 }) => {
@@ -810,10 +876,16 @@ test('pending, failed and cancelled searches cannot replace the wrong prints', a
   const pending = new Promise<void>((resolve) => {
     finish = resolve;
   });
+  let failed = false;
   await page.route('**/api/search', async (route) => {
     const { query } = route.request().postDataJSON();
     if (query === 'night') await pending;
-    if (query === 'error') return route.fulfill({ status: 503 });
+    if (query === 'error') {
+      if (failed)
+        return route.fulfill({ json: { ids: [photos[3]!.id], previews: [] } });
+      failed = true;
+      return route.fulfill({ status: 503 });
+    }
     const ids =
       query === 'none' ? [] : [photos[query === 'night' ? 7 : 12]!.id];
     await route.fulfill({ json: { ids, previews: [] } });
@@ -835,6 +907,9 @@ test('pending, failed and cancelled searches cannot replace the wrong prints', a
     'Search unavailable',
   );
   await expect(first).toHaveAttribute('data-id', photos[12]!.id);
+  await input.fill('error ');
+  await expect(first).toHaveAttribute('data-id', photos[3]!.id);
+  await expect(page.locator('#search [role=status]')).toHaveText('1 photo');
   await input.fill('none');
   await expect(page.locator('#search [role=status]')).toHaveText(
     'No close matches',
