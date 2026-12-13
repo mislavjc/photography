@@ -56,6 +56,7 @@ a {
   touch-action: manipulation;
 }
 #title,
+#search,
 #about-back {
   --arrow: 12px;
   --arrow-gap: 4px;
@@ -63,6 +64,8 @@ a {
   top: calc(12px + env(safe-area-inset-top));
   left: calc(32px + env(safe-area-inset-left));
   line-height: 44px;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 #title {
   position: fixed;
@@ -134,7 +137,7 @@ a {
 #title a:hover {
   pointer-events: auto;
 }
-#title.quiet:not(:focus-within):not(:has(a:hover)) {
+#title.quiet:not(:focus-within):not(:has(:is(a, #find):hover)) {
   opacity: 0;
   pointer-events: none;
   transition: opacity 320ms ease-out;
@@ -145,6 +148,135 @@ a {
 #title :focus-visible {
   outline-color: currentColor;
 }
+#find {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  min-width: 44px;
+  transition: opacity 130ms ease-out;
+}
+#find span {
+  display: inline-flex;
+  gap: 2px;
+  pointer-events: none;
+}
+#find kbd {
+  min-width: 16px;
+  padding-inline: 4px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 8%);
+  color: rgb(255 255 255 / 72%);
+  font: inherit;
+  line-height: 16px;
+  text-align: center;
+}
+#title a[inert] ~ #find {
+  display: none;
+}
+#title:not(.quiet) #find,
+#title:focus-within #find,
+#find:hover {
+  pointer-events: auto;
+}
+#search {
+  position: fixed;
+  z-index: 2;
+  right: calc(32px + env(safe-area-inset-right));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  max-width: 392px;
+  align-items: center;
+  gap: 2px;
+  background: white;
+}
+#search label {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: 44px;
+  overflow: clip;
+  align-items: center;
+  gap: 12px;
+  padding: 0 10px;
+  margin-left: -10px;
+  cursor: text;
+}
+#search label::before {
+  content: '';
+  position: absolute;
+  inset: 7px 0;
+  z-index: -1;
+  background: #fafafa;
+  border-radius: 3px;
+  pointer-events: none;
+}
+#search label:focus-within::before {
+  background: #f4f4f4;
+}
+#search input {
+  min-width: 0;
+  width: 100%;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  appearance: none;
+}
+#search input:not(:focus) {
+  text-overflow: ellipsis;
+}
+@media (forced-colors: active) {
+  #search input:focus-visible {
+    outline: 1px solid;
+  }
+}
+#search input::-webkit-search-cancel-button {
+  display: none;
+}
+#search input::placeholder,
+#search [role='status'] {
+  color: #6c6c6c;
+}
+#search [role='status'] {
+  min-width: 9ch;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  user-select: none;
+}
+#search button {
+  min-height: 44px;
+  text-align: right;
+  transition: opacity 130ms ease-out;
+}
+#search button:active,
+#find:active {
+  opacity: 0.52;
+}
+#search button:focus-visible {
+  outline-offset: 0;
+}
+@media (any-pointer: coarse) and (not (any-pointer: fine)) {
+  #find span {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  #search input {
+    width: 160%;
+    height: 70.4px;
+    font-size: 16px;
+    line-height: 70.4px;
+    transform: scale(0.625);
+    transform-origin: left center;
+  }
+}
 #archive[inert] {
   visibility: hidden;
 }
@@ -152,9 +284,6 @@ a {
   position: fixed;
   inset: 0;
   overflow: auto;
-  font:
-    500 13px/17px Inter,
-    sans-serif;
   padding: calc(89px + env(safe-area-inset-top)) env(safe-area-inset-right)
     calc(66px + env(safe-area-inset-bottom)) env(safe-area-inset-left);
 }
@@ -163,6 +292,9 @@ a {
   gap: var(--arrow-gap);
 }
 .atlas {
+  font:
+    500 13px/17px Inter,
+    sans-serif;
   width: min(1344px, 93.3333%);
   margin: auto;
   display: grid;
@@ -528,6 +660,10 @@ a {
   min-height: 44px;
 }
 @media (hover: hover) and (pointer: fine) {
+  #find:hover:not(:active),
+  #search button:hover:not(:active) {
+    opacity: 0.72;
+  }
   #title a:hover {
     opacity: 1;
   }
@@ -542,9 +678,13 @@ a {
 }
 @media (max-width: 800px), (max-height: 570px) {
   #title,
+  #search,
   #about-back {
     left: calc(16px + env(safe-area-inset-left));
     top: env(safe-area-inset-top);
+  }
+  #search {
+    right: calc(16px + env(safe-area-inset-right));
   }
   #stage {
     grid-template-columns: 33.52% 1fr;
@@ -594,6 +734,8 @@ a {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  #find,
+  #search button,
   #frame::before,
   #detail.fitting #frame:focus-visible,
   #detail.fitting #frame::before,
@@ -604,7 +746,7 @@ a {
   #title h1,
   #title a,
   #back:not([inert]) ~ a,
-  #title.quiet:not(:focus-within):not(:has(a:hover)) {
+  #title.quiet:not(:focus-within):not(:has(:is(a, #find):hover)) {
     transition: none;
   }
 }

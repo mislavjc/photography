@@ -14,7 +14,7 @@ type Print = {
 export function field(
   viewport: HTMLElement,
   photos: readonly Photo[],
-  create: (photo: Photo) => HTMLButtonElement,
+  create: (photo: Photo, preview?: HTMLImageElement) => HTMLButtonElement,
   url: (photo: Photo, width: number) => string,
   signal: AbortSignal,
   suspended = false,
@@ -22,8 +22,12 @@ export function field(
   onMove?: () => void,
 ) {
   const layer = viewport.querySelector<HTMLElement>('#prints')!;
-  const world = layout(photos, viewport.clientWidth);
-  const { columns, pitch, side } = world;
+  const all = photos;
+  const archive = layout(photos, viewport.clientWidth);
+  let world = archive;
+  let archiveCamera: Camera | undefined;
+  const archivePrints = new Map<number, Print>();
+  let previews: readonly HTMLImageElement[] = [];
   const mounted = new Map<number, Print>();
   const retained = new Map<number, Print>();
   const pending = new Set<number>();
@@ -44,7 +48,7 @@ export function field(
   let started = 0;
 
   function targetWidth() {
-    const size = side * camera.zoom * devicePixelRatio;
+    const size = world.side * camera.zoom * devicePixelRatio;
     return [160, 240, 320, 480, 640, 960].find((n) => n >= size) ?? 960;
   }
   function prioritize() {
@@ -64,7 +68,7 @@ export function field(
     pump();
   }
   function pump() {
-    if (signal.aborted || suspended) return;
+    if (signal.aborted || suspended || (archiveCamera && scaleTimer)) return;
     const requested = Math.min(resolution, targetWidth());
     const movingOverview = scaleTimer && camera.zoom <= 0.5;
     const limit = movingOverview ? 5 : requested <= 240 ? 18 : 6;
@@ -91,18 +95,21 @@ export function field(
   }
   function mount(index: number, photo: Photo) {
     let print = retained.get(index);
+    const position = !print || archiveCamera;
     if (print) retained.delete(index);
     else {
-      const button = create(photo);
+      const button = create(photo, previews[index]);
+      const image = button.querySelector('img')!;
+      print = { button, image, width: image.dataset.photo ? 160 : 0 };
+    }
+    if (position) {
       const { x, y, w, h } = world.prints[index]!;
-      Object.assign(button.style, {
+      Object.assign(print.button.style, {
         left: `${x}px`,
         top: `${y}px`,
         width: `${w}px`,
         height: `${h}px`,
       });
-      const image = button.querySelector('img')!;
-      print = { button, image, width: image.dataset.photo ? 160 : 0 };
     }
     mounted.set(index, print);
     layer.append(print.button);
@@ -133,12 +140,14 @@ export function field(
       layer.style.scale = String(1 / rasterScale);
     }
     layer.style.transform = `translate3d(${x + lastX}px,${y + lastY}px,0) scale(${zoom})`;
+    const { columns, pitch } = world;
     const cell = pitch * zoom;
-    const small = photos.length <= 64;
-    const x0 = small ? 0 : Math.max(0, Math.floor(-x / cell) - overscan);
+    const horizontal = world.columnWidth * zoom;
+    const small = photos.length <= 64 && !archiveCamera;
+    const x0 = small ? 0 : Math.max(0, Math.floor(-x / horizontal) - overscan);
     const x1 = small
       ? columns
-      : Math.min(columns, Math.ceil((width - x) / cell) + overscan);
+      : Math.min(columns, Math.ceil((width - x) / horizontal) + overscan);
     const y0 = small ? 0 : Math.max(0, Math.floor(-y / cell) - overscan);
     const y1 = small
       ? Math.ceil(photos.length / columns)
@@ -200,7 +209,7 @@ export function field(
         Math.min(next.x, marginX),
       ),
       y: Math.max(
-        height - marginY - world.height * zoom,
+        Math.min(0, height - marginY - world.height * zoom),
         Math.min(next.y, marginY),
       ),
       zoom,
@@ -226,6 +235,50 @@ export function field(
   function jump(next: Camera) {
     stop();
     apply(next);
+    cancelAnimationFrame(frame);
+    draw();
+  }
+  function filter(
+    results?: readonly Photo[],
+    images: readonly HTMLImageElement[] = [],
+  ) {
+    if (!results && !archiveCamera) return;
+    retained.clear();
+    if (!results) {
+      for (const [index, print] of archivePrints) retained.set(index, print);
+      archivePrints.clear();
+    } else if (!archiveCamera) {
+      for (const [index, print] of mounted) archivePrints.set(index, print);
+    } else {
+      for (const [index, print] of mounted) {
+        const nextIndex = results.indexOf(photos[index]!);
+        if (nextIndex >= 0 && !print.image.src.startsWith('data:'))
+          retained.set(nextIndex, print);
+      }
+    }
+    const next = results ? home : archiveCamera!;
+    archiveCamera = results ? (archiveCamera ?? camera) : undefined;
+    photos = results ?? all;
+    previews = images;
+    world = results ? layout(results, width, true) : archive;
+    layer.style.width = `${world.width}px`;
+    layer.style.height = `${world.height}px`;
+    region = '';
+    pending.clear();
+    mounted.clear();
+    layer.replaceChildren();
+    clearTimeout(scaleTimer);
+    scaleTimer = 0;
+    stop();
+    camera = next;
+    resolution = targetWidth();
+    overscan = results ? 0 : 1;
+    if (results) {
+      scaleTimer = window.setTimeout(() => {
+        scaleTimer = 0;
+        pump();
+      }, 220);
+    }
     cancelAnimationFrame(frame);
     draw();
   }
@@ -350,8 +403,9 @@ export function field(
   draw();
   return {
     get camera() {
-      return camera;
+      return archiveCamera ?? camera;
     },
+    filter,
     stop,
     resume() {
       if (!suspended) return;
@@ -360,6 +414,7 @@ export function field(
     },
     bounds(photo: Photo) {
       const index = photos.indexOf(photo);
+      if (index === -1) return;
       const print = mounted.get(index);
       if (print) return print.image.getBoundingClientRect();
       const { x, y, w, h } = world.prints[index]!;

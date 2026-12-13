@@ -3,6 +3,7 @@ export function navigation(canvas: HTMLElement, signal: AbortSignal) {
   const back = title.querySelector<HTMLButtonElement>('#back')!;
   const heading = title.querySelector('h1')!;
   const link = title.querySelector('a')!;
+  const edge = title.querySelector('#find') ? 260 : 194;
   let timer = 0;
   let near = false;
   let touch = false;
@@ -20,7 +21,7 @@ export function navigation(canvas: HTMLElement, signal: AbortSignal) {
     (event) => {
       if (event.pointerType !== 'mouse' || event.buttons || canvas.inert)
         return;
-      const inside = event.clientX <= 194 && event.clientY <= 64;
+      const inside = event.clientX <= edge && event.clientY <= 64;
       if (inside && !near && !canvas.classList.contains('coasting')) reveal();
       near = inside;
     },

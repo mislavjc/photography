@@ -18,6 +18,22 @@ const photos: Photo[] = Array.from({ length: 48 }, (_, i) => ({
 }));
 
 describe('print layout', () => {
+  it.each([320, 390, 768, 1024, 1440])(
+    'places the first ranked row fully on screen at %i px',
+    (width) => {
+      const results = layout(photos, width, true);
+      const first = results.prints.slice(0, results.columns);
+      for (const [index, print] of first.entries()) {
+        const previous = first[index - 1];
+        expect(print.x).toBeGreaterThanOrEqual(
+          previous ? previous.x + previous.w : 0,
+        );
+        expect(print.x + print.w).toBeLessThanOrEqual(width);
+        expect(print.y).toBeGreaterThanOrEqual(44);
+      }
+    },
+  );
+
   it.each([
     [390, 84],
     [1440, 150],
