@@ -1,5 +1,5 @@
 import alchemy from 'alchemy';
-import { Assets, Self, Worker } from 'alchemy/cloudflare';
+import { Assets, Self, Worker, WorkerRef } from 'alchemy/cloudflare';
 
 import config from './wrangler.json' with { type: 'json' };
 
@@ -14,6 +14,10 @@ export const site = await Worker('site', {
   bindings: {
     [config.assets.binding]: await Assets({ path: config.assets.directory }),
     WORKER_SELF_REFERENCE: Self,
+    ...(process.env.PHOTO_SEARCH_DEPLOY === '1' && {
+      PHOTO_SEARCH_ENABLED: '1',
+      PHOTO_SEARCH: WorkerRef({ service: 'photography-search-private' }),
+    }),
   },
   url: true,
 });

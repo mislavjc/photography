@@ -3,3 +3,5 @@ __pycache__/
 *.onnx
 *.npz
 tokenizer.json
+runtime/
+.wrangler/

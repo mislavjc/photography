@@ -1,5 +1,9 @@
 import argparse
 import asyncio
+import hashlib
+import io
+import os
+import re
 import time
 from pathlib import Path
 
@@ -18,8 +22,8 @@ def closest(scores):
 
 
 class Search:
-    def __init__(self, folder):
-        with np.load(folder / "archive.npz", allow_pickle=False) as archive:
+    def __init__(self, folder, index=None):
+        with np.load(index or folder / "archive.npz", allow_pickle=False) as archive:
             if archive["revision"].item() != REVISION:
                 raise ValueError(
                     "Rebuild the photo index with the matching vision model"
@@ -59,12 +63,18 @@ class Search:
         }
 
 
-def application(search):
+def application(search, *, folder=None, digest=None):
     gate = asyncio.Lock()
     pending = 0
 
     async def matches(request):
         nonlocal pending
+        if search is None:
+            raise web.HTTPServiceUnavailable()
+        if request.content_length is None or request.content_length > 1024:
+            raise web.HTTPRequestEntityTooLarge(
+                max_size=1024, actual_size=request.content_length or 0
+            )
         if request.content_type != "application/json":
             raise web.HTTPUnsupportedMediaType()
         try:
@@ -93,9 +103,26 @@ def application(search):
         return web.json_response(result, headers={"Server-Timing": timing})
 
     async def ready(request):
-        return web.Response(text="ready")
+        if search is None:
+            return web.Response(status=503)
+        return web.Response(text=digest or "ready")
 
-    app = web.Application(client_max_size=1024)
+    async def load(request):
+        nonlocal search
+        if search is not None or gate.locked():
+            raise web.HTTPConflict()
+        async with gate:
+            data = await request.read()
+            if hashlib.sha256(data).hexdigest() != digest:
+                raise web.HTTPBadRequest()
+            search = await asyncio.to_thread(Search, folder, io.BytesIO(data))
+        return web.Response(status=204)
+
+    app = web.Application(client_max_size=24 * 1024**2 if digest else 1024)
+    if digest:
+        if not re.fullmatch("[0-9a-f]{64}", digest):
+            raise ValueError("Invalid index digest")
+        app.router.add_put("/index", load)
     app.router.add_post("/search", matches)
     app.router.add_get("/ready", ready)
     return app
@@ -105,10 +132,18 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("folder", type=Path)
     parser.add_argument("--port", type=int, default=3261)
+    parser.add_argument("--container", action="store_true")
     args = parser.parse_args()
+    if args.container:
+        digest = os.environ["INDEX_SHA256"]
+        if not digest:
+            parser.error("Missing index digest")
+        app = application(None, folder=args.folder, digest=digest)
+    else:
+        app = application(Search(args.folder))
     web.run_app(
-        application(Search(args.folder)),
-        host="127.0.0.1",
+        app,
+        host="0.0.0.0" if args.container else "127.0.0.1",
         port=args.port,
         access_log=None,
     )

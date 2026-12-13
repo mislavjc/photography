@@ -1,0 +1,8 @@
+*
+!requirements.txt
+!serve.py
+!index.py
+!runtime/
+runtime/*
+!runtime/tokenizer.json
+!runtime/text_model_quantized.onnx

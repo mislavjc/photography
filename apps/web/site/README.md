@@ -119,6 +119,9 @@ until the new ones are ready. Opening a print and returning keeps the query,
 ranking and position. Escape or Clear exits search and restores the original
 camera. Search itself is in-memory; refreshing restores the archive, not the
 query. Without a configured companion the normal site needs no model files.
+The optional [private Cloudflare backend](../../search-local/CONTAINERS.md)
+uses a service binding, not the local port. Search intent starts the model;
+the gallery itself makes no warm request.
 
 ## Photo and terrain previews
 

@@ -38,6 +38,18 @@ export function search(
     clearTimeout(timer);
   }
 
+  function send(
+    intent: { query: string } | { warm: true },
+    signal: AbortSignal,
+  ) {
+    return fetch('/api/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(intent),
+      signal,
+    });
+  }
+
   async function update() {
     const query = input.value.trim();
     if (request?.query === query) return;
@@ -60,12 +72,21 @@ export function search(
       summary ? 900 : 240,
     );
     try {
-      const response = await fetch('/api/search', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query }),
-        signal: controller.signal,
-      });
+      const deadline = performance.now() + 30_000;
+      let response = await send({ query }, controller.signal);
+      while (response.status === 202) {
+        if (controller.signal.aborted) return;
+        if (performance.now() >= deadline) throw new Error();
+        clearTimeout(timer);
+        announce('Starting search…');
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        if (controller.signal.aborted) return;
+        response = await send({ query }, controller.signal);
+      }
+      if (response.status === 429) {
+        if (!controller.signal.aborted) announce('Try again later');
+        return;
+      }
       if (!response.ok) throw new Error();
       const { ids, previews }: Matches = await response.json();
       const results = ids.map((id) => {
@@ -105,6 +126,8 @@ export function search(
   const open = (event?: MouseEvent) => {
     if (canvas.inert) return;
     transition?.cancel();
+    if (!active && panel.dataset.prewarm === '1')
+      void send({ warm: true }, signal).catch(() => {});
     active = true;
     surface.stop();
     title.hidden = true;
