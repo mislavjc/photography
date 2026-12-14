@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import type { Photo } from '../src/archive';
 
 const photos: Photo[] = Array.from({ length: 48 }, (_, i) => ({
@@ -2027,4 +2027,170 @@ test('reduced motion switches the navigation immediately and keeps keyboard orde
   expect(await animations()).toBe(0);
   await page.keyboard.press('Home');
   await expect(nav.getByRole('link', { name: 'About' })).toBeFocused();
+});
+
+const similarTable = {
+  archive: 'fixture',
+  model: 'siglip2-base-patch16-224@fixture',
+  ids: photos.map((photo) => photo.id),
+  similar: photos.map((_, i) =>
+    i === 47 ? [] : [(i + 17) % 47, (i + 5) % 47, (i + 30) % 47],
+  ),
+};
+
+async function similarRoutes(page: Page) {
+  const searches: string[] = [];
+  await page.route('**/gallery/similar.json', (route) =>
+    route.fulfill({ json: similarTable }),
+  );
+  await page.route('**/api/search', (route) => {
+    searches.push(route.request().postData() ?? '');
+    const { query } = route.request().postDataJSON();
+    return route.fulfill({
+      json: query
+        ? { ids: [9, 4, 22, 31].map((i) => photos[i]!.id), previews: [] }
+        : {},
+      status: query ? 200 : 204,
+    });
+  });
+  return searches;
+}
+
+test('find similar shows precomputed neighbours, keeps them on Back and Escape restores the archive', async ({
+  page,
+  isMobile,
+}) => {
+  const searches = await similarRoutes(page);
+  await page.goto('/');
+  const first = page.locator('.print').first();
+  await first.waitFor();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('-');
+  const pose = () =>
+    page.locator('#prints').evaluate((el) => el.style.transform);
+  await expect.poll(pose).toContain('scale(0.8)');
+  const original = await pose();
+  const source = photos[3]!;
+  const print = page.locator(`.print[data-id="${source.id}"]`);
+  if (isMobile) await print.tap();
+  else await print.click();
+  await expect(page).toHaveURL(`/photo/${source.id}`);
+  const similar = page.getByRole('button', { name: 'Find similar' });
+  await expect(similar).toBeVisible();
+  const navigation = await page.locator('#back').evaluate((el) => {
+    const style = getComputedStyle(el.nextElementSibling!);
+    return [style.fontFamily, style.fontSize, style.lineHeight];
+  });
+  expect(
+    await similar.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return [style.fontFamily, style.fontSize, style.lineHeight];
+    }),
+  ).toEqual(navigation);
+  const box = await similar.boundingBox();
+  expect(box?.height).toBeGreaterThanOrEqual(44);
+  expect(box?.width).toBeGreaterThanOrEqual(44);
+  if (isMobile) await similar.tap();
+  else await similar.click();
+  await expect(page).toHaveURL('/');
+  const order = [3, 20, 8, 33].map((i) => photos[i]!.id);
+  await expect
+    .poll(() =>
+      page
+        .locator('.print')
+        .evaluateAll((prints) => prints.map((el) => el.dataset.id)),
+    )
+    .toEqual(order);
+  const panel = page.locator('#search');
+  await expect(panel.getByRole('status')).toHaveText('3 similar photos');
+  const chip = panel.getByRole('link', { name: /^Similar to/ });
+  await expect(chip).toBeVisible();
+  await expect(chip).toHaveAttribute('href', `/photo/${source.id}`);
+  await expect(page.getByRole('searchbox')).toBeHidden();
+  await expect(similar).toBeHidden();
+  const results = await pose();
+  const result = page.locator(`.print[data-id="${order[2]}"]`);
+  if (isMobile) await result.tap();
+  else await result.click();
+  await expect(page).toHaveURL(`/photo/${order[2]}`);
+  await expect(page.getByRole('button', { name: '← Results' })).toBeFocused();
+  await page.goBack();
+  await expect(page).toHaveURL('/');
+  await expect(panel.getByRole('status')).toHaveText('3 similar photos');
+  await expect(first).toHaveAttribute('data-id', source.id);
+  expect(await pose()).toEqual(results);
+  if (isMobile) await chip.tap();
+  else await chip.click();
+  await expect(page).toHaveURL(`/photo/${source.id}`);
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL('/');
+  await expect(chip).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(first).toHaveAttribute('data-id', photos[0]!.id);
+  expect(await pose()).toEqual(original);
+  await expect(print).toBeVisible();
+  expect(searches).toEqual([]);
+});
+
+test('find similar from text results returns to the same phrase and view on Escape', async ({
+  page,
+}) => {
+  await similarRoutes(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await page.locator('.print').first().waitFor();
+  await page.keyboard.press('Control+k');
+  const input = page.getByRole('searchbox');
+  await input.fill('tram');
+  const first = page.locator('.print').first();
+  await expect(first).toHaveAttribute('data-id', photos[9]!.id);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowUp');
+  const pose = () =>
+    page.locator('#prints').evaluate((el) => el.style.transform);
+  const panned = await pose();
+  await first.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(`/photo/${photos[9]!.id}`);
+  const similar = page.getByRole('button', { name: 'Find similar' });
+  await similar.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL('/');
+  await expect(first).toHaveAttribute('data-id', photos[9]!.id);
+  await expect(page.locator('.print').nth(1)).toHaveAttribute(
+    'data-id',
+    photos[26]!.id,
+  );
+  await expect(first).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(input).toBeVisible();
+  await expect(input).toHaveValue('tram');
+  await expect(page.locator('#search [role=status]')).toHaveText('4 photos');
+  await expect(page.locator('.print').nth(1)).toHaveAttribute(
+    'data-id',
+    photos[4]!.id,
+  );
+  expect(await pose()).toEqual(panned);
+  await page.keyboard.press('Escape');
+  await expect(input).toBeHidden();
+  await expect(first).toHaveAttribute('data-id', photos[0]!.id);
+});
+
+test('find similar stays hidden for photos without precomputed neighbours', async ({
+  page,
+}) => {
+  await similarRoutes(page);
+  const table = page.waitForResponse('**/gallery/similar.json');
+  await page.goto(`/photo/${photos[47]!.id}`);
+  await expect(
+    page.getByRole('button', { name: '← All photos' }),
+  ).toBeVisible();
+  await table;
+  await expect(page.getByRole('button', { name: 'Find similar' })).toBeHidden();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page).toHaveURL(`/photo/${photos[46]!.id}`);
+  await expect(
+    page.getByRole('button', { name: 'Find similar' }),
+  ).toBeVisible();
 });

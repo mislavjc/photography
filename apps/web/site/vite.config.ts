@@ -34,6 +34,7 @@ export default defineConfig({
     options: { typeAware: true, typeCheck: true },
   },
   fmt: {
+    ignorePatterns: ['data/similar.json'],
     singleQuote: true,
     printWidth: 80,
   },

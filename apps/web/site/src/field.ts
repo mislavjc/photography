@@ -279,7 +279,11 @@ export function field(
     cancelAnimationFrame(frame);
     draw();
   }
-  function filter(results?: readonly Photo[], images: Previews = []) {
+  function filter(
+    results?: readonly Photo[],
+    images: Previews = [],
+    wait = 220,
+  ) {
     if (!results && !archiveCamera) return;
     retained.clear();
     if (!results) {
@@ -311,11 +315,11 @@ export function field(
     camera = next;
     resolution = targetWidth();
     overscan = results ? 0 : 1;
-    if (results) {
+    if (results && wait) {
       scaleTimer = window.setTimeout(() => {
         scaleTimer = 0;
         pump();
-      }, 220);
+      }, wait);
     }
     cancelAnimationFrame(frame);
     draw();
@@ -443,6 +447,10 @@ export function field(
     get camera() {
       return archiveCamera ?? camera;
     },
+    get view() {
+      return camera;
+    },
+    place: jump,
     filter,
     stop,
     trackOverlay,

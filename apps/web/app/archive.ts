@@ -70,8 +70,7 @@ export async function archive(request: Request, id?: string) {
             <span aria-hidden="true" hidden><kbd></kbd> <kbd>K</kbd></span>
           </button>`}
         </nav>
-        ${search &&
-        html`<search id="search" data-prewarm="${cloud ? '1' : '0'}" hidden>
+        <search id="search" data-prewarm="${cloud ? '1' : '0'}" hidden>
           <label>
             <input
               type="search"
@@ -84,9 +83,10 @@ export async function archive(request: Request, id?: string) {
               spellcheck="false"
             />
           </label>
+          <a href="/" class="source" hidden><img alt="" /></a>
           <span id="search-status" role="status"></span>
           <button type="button">Cancel</button>
-        </search>`}
+        </search>
         <section id="canvas" aria-label="All photos" tabindex="0">
           <div id="prints"></div>
         </section>
@@ -115,6 +115,7 @@ export async function archive(request: Request, id?: string) {
             </button>
           </div>
         </section>
+        <button type="button" id="similar" hidden>Find similar</button>
         <div id="status" role="status">
           ${row.length > 0 &&
           html`<div class="first-row">
