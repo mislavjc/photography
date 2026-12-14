@@ -280,8 +280,59 @@ a {
   text-align: right;
   transition: opacity 130ms ease-out;
 }
+#search .source {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 44px;
+  min-width: 0;
+  padding: 0 10px;
+  margin-left: -10px;
+}
+#search .source::before {
+  content: '';
+  position: absolute;
+  inset: 7px 0;
+  z-index: -1;
+  background: #fafafa;
+  border-radius: 3px;
+  pointer-events: none;
+}
+#search .source img {
+  width: auto;
+  height: 20px;
+  max-width: 30px;
+  aspect-ratio: var(--ratio);
+  object-fit: cover;
+  background: #f4f4f2;
+  transition: opacity 130ms ease-out;
+}
+#search .source:focus-visible {
+  outline-offset: 0;
+}
+#similar {
+  position: fixed;
+  z-index: 2;
+  top: calc(12px + env(safe-area-inset-top));
+  right: calc(32px + env(safe-area-inset-right));
+  min-width: 44px;
+  min-height: 44px;
+  line-height: 44px;
+  text-align: right;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  transition: opacity 130ms ease-out;
+}
+#detail.inspecting:not(.fitting) ~ #similar {
+  opacity: 0;
+  pointer-events: none;
+}
+#detail.fitting ~ #similar {
+  transition: opacity 180ms ease-out 60ms;
+}
 #search button:active,
-#find:active {
+#find:active,
+#similar:active {
   opacity: 0.52;
 }
 #search button:focus-visible {
@@ -686,8 +737,12 @@ a {
 }
 @media (hover: hover) and (pointer: fine) {
   #find:hover:not(:active),
-  #search button:hover:not(:active) {
+  #search button:hover:not(:active),
+  #similar:hover:not(:active) {
     opacity: 0.72;
+  }
+  #search .source:hover img {
+    opacity: 0.78;
   }
   #title a:hover {
     opacity: 1;
@@ -709,6 +764,10 @@ a {
     top: env(safe-area-inset-top);
   }
   #search {
+    right: calc(16px + env(safe-area-inset-right));
+  }
+  #similar {
+    top: env(safe-area-inset-top);
     right: calc(16px + env(safe-area-inset-right));
   }
   #stage {
@@ -760,6 +819,9 @@ a {
 }
 @media (prefers-reduced-motion: reduce) {
   #find,
+  #similar,
+  #detail.fitting ~ #similar,
+  #search .source img,
   #search::before,
   #search button,
   #frame::before,

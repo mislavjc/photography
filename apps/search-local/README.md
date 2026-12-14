@@ -56,3 +56,22 @@ the service. Do not expose its loopback port or set `PHOTO_SEARCH_PORT` on a Wor
 Run `.venv/bin/python -m unittest` here for ranking and request tests.
 `CHROMIUM_PATH=/path/to/chromium pnpm --filter web test:e2e` from the repo
 root tests the interface with a mocked search response and no weights.
+
+## Find similar neighbours
+
+The gallery's Find similar table is precomputed from the same FP32 vision
+vectors, so it never starts the search service. After indexing an import:
+
+```sh
+.venv/bin/python neighbours.py "$DATA/archive.npz"
+```
+
+This checks that the index matches the live `/api/photos` order and writes
+`apps/web/site/data/similar.json`: the archive's ID list with its SHA-256, the
+model revision and, per photo, up to 24 neighbour positions by cosine
+similarity. Neighbours below 0.70 are omitted. A candidate is skipped when it
+looks like a frame already shown (the source included): cosine at least 0.97,
+or at least 0.93 within ten minutes. Bursts otherwise fill the results with
+one scene, and Related already shows the frames taken nearest in time. Commit
+the table with the web build. Run `.venv/bin/python -m unittest` for its
+tests.

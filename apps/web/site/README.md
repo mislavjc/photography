@@ -123,6 +123,23 @@ The optional [private Cloudflare backend](../../search-local/CONTAINERS.md)
 uses a service binding, not the local port. Search intent starts the model;
 the gallery itself makes no warm request.
 
+## Find similar
+
+On a photo, **Find similar** (top right) returns to the canvas with the
+photo first and up to 24 visually similar prints after it. It needs neither
+the search service nor a request beyond one static table,
+`/gallery/similar.json`, which the gallery fetches at low priority the first
+time a photo opens. The table lists public photo IDs and, for each, the
+positions of its neighbours; it holds no vectors. Photos missing from the
+table (new imports) show no button until it is regenerated; see
+[neighbours](../../search-local/README.md#find-similar-neighbours).
+
+Results reuse search: the panel shows the source print in place of the phrase,
+and following it reopens that photo. Opening a result and coming back keeps
+the ranking and position. Escape returns to the view before Find similar:
+the same phrase and position after a text search, otherwise the archive at
+its previous camera. Clear always restores the archive.
+
 ## Photo and terrain previews
 
 The existing CLI writes photo ThumbHashes to the public manifest. `/api/photos`

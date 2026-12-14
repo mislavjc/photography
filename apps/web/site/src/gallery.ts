@@ -10,6 +10,7 @@ import { navigation } from './navigation';
 import { decoded, placeholder } from './placeholder';
 import { arcAngle, scales, settings } from './scales';
 import { search } from './search';
+import { similarity } from './similar';
 import { swipe } from './swipe';
 
 export interface Media {
@@ -143,6 +144,11 @@ export function gallery(
   const frame = document.querySelector<HTMLElement>('#frame')!;
   const map = document.querySelector<HTMLElement>('#map')!;
   const related = document.querySelector<HTMLElement>('#related')!;
+  const similar = document.querySelector<HTMLButtonElement>('#similar')!;
+  const neighbourhood = similarity(
+    photos,
+    new URL('../data/similar.json', import.meta.url).href,
+  );
   const engraving = document.querySelector<HTMLElement>('#scales')!;
   const phone = matchMedia('(max-width: 800px), (max-height: 570px)');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -187,7 +193,12 @@ export function gallery(
           image.alt = `Unable to load ${describe(photo)}`;
       });
   }
-  function select(photo: Photo, button: HTMLButtonElement, shift = 0) {
+  function select(
+    photo: Photo,
+    button: HTMLButtonElement,
+    shift = 0,
+    animate = !reduced.matches,
+  ) {
     if (returning) return;
     if (routes) {
       const path = `/photo/${photo.id}`;
@@ -201,7 +212,7 @@ export function gallery(
         );
       }
     }
-    open(photo, button, !reduced.matches, shift);
+    open(photo, button, animate, shift);
   }
   function print(photo: Photo, isRelated: boolean, result?: HTMLImageElement) {
     const button = document.createElement('button');
@@ -237,7 +248,40 @@ export function gallery(
     routes ? savedCamera(history.state?.camera) : undefined,
     routes ? moved : undefined,
   );
-  const finder = search(photos, surface, canvas, reveal, signal);
+  const finder = search(photos, surface, canvas, reveal, signal, {
+    image: media.image,
+    describe,
+    open(photo) {
+      const button = surface.button(photo);
+      if (button) select(photo, button);
+      else select(photo, print(photo, false), 0, false);
+    },
+  });
+  function offerSimilar(photo: Photo) {
+    similar.hidden = !neighbourhood.find(photo);
+    if (similar.hidden)
+      void neighbourhood.load().then(() => {
+        if (current === photo && !returning)
+          similar.hidden = !neighbourhood.find(photo);
+      });
+  }
+  similar.addEventListener(
+    'click',
+    () => {
+      const photo = current;
+      const matches = photo && !returning && neighbourhood.find(photo);
+      if (!finder || !photo || !matches || zoom.active) return;
+      finder.similar(photo, [photo, ...matches]);
+      origin.style.visibility = '';
+      const button = surface.button(photo);
+      if (button) {
+        origin = button;
+        originId = photo.id;
+      }
+      goBack(true);
+    },
+    { signal },
+  );
   function shortcuts(photo: Photo) {
     const others = neighbours(photos, photo).slice(0, phone.matches ? 3 : 4);
     sequence = phone.matches ? [photo, ...others] : [];
@@ -374,6 +418,7 @@ export function gallery(
       source.replaceWith(replacement);
     } else shortcuts(photo);
     current = photo;
+    offerSimilar(photo);
     if (!mobile) detail.scrollTop = 0;
     const hero =
       cover?.isConnected && cover.dataset.photo === photo.id && !switching
@@ -419,7 +464,9 @@ export function gallery(
         ],
         timing,
       );
-      for (const element of switching ? [related] : [engraving, related]) {
+      for (const element of switching
+        ? [related]
+        : [engraving, related, similar]) {
         element.animate(
           [
             { opacity: 0, transform: 'translateY(5px)' },
@@ -446,6 +493,7 @@ export function gallery(
       const source = photos.find((photo) => photo.id === originId);
       if (source) origin = surface.button(source) ?? origin;
     }
+    similar.hidden = true;
     reveal('returning');
     finder?.show('returning');
     slides.reset();

@@ -1,7 +1,14 @@
 import type { Photo } from './archive';
+import type { Camera } from './camera';
 import type { field } from './field';
 
 type Matches = { ids: string[]; previews: string[] };
+type Previews = (HTMLImageElement | undefined)[];
+type Shown = { results: readonly Photo[]; images: Previews };
+type Similar = {
+  source: Photo;
+  prior?: Shown & { query: string; camera: Camera };
+};
 
 export function search(
   photos: readonly Photo[],
@@ -9,16 +16,24 @@ export function search(
   canvas: HTMLElement,
   reveal: () => void,
   signal: AbortSignal,
+  options: {
+    image: (photo: Photo, width: number) => string;
+    describe: (photo: Photo) => string;
+    open: (photo: Photo) => void;
+  },
 ) {
   const panel = document.querySelector<HTMLElement>('#search');
   if (!panel) return;
   surface.trackOverlay(panel);
   const title = document.querySelector<HTMLElement>('#title')!;
-  const find = title.querySelector<HTMLButtonElement>('#find')!;
+  const find = title.querySelector<HTMLButtonElement>('#find');
   const back = title.querySelector<HTMLButtonElement>('#back')!;
   const heading = title.querySelector('h1 span')!;
-  const input = panel.querySelector('input')!;
+  const label = panel.querySelector('label')!;
+  const input = label.querySelector('input')!;
   const clear = panel.querySelector('button')!;
+  const source = panel.querySelector('a')!;
+  const thumbnail = source.querySelector('img')!;
   const status = panel.querySelector<HTMLElement>('[role=status]')!;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const byId = new Map(photos.map((photo) => [photo.id, photo]));
@@ -27,6 +42,8 @@ export function search(
   let active = false;
   let displayed = '';
   let count: number | undefined;
+  let shown: Shown | undefined;
+  let similar: Similar | undefined;
   let timer = 0;
   let expiry = 0;
   let transition: Animation | undefined;
@@ -43,6 +60,8 @@ export function search(
 
   function summary() {
     if (count === undefined) announce('');
+    else if (similar)
+      announce(`${count} similar ${count === 1 ? 'photo' : 'photos'}`, true);
     else if (count === 0) announce('No close matches');
     else announce(`${count} ${count === 1 ? 'photo' : 'photos'}`, true);
   }
@@ -157,6 +176,7 @@ export function search(
       );
       if (controller.signal.aborted) return;
       surface.filter(results, images);
+      shown = { results, images };
       displayed = query;
       count = results.length;
       summary();
@@ -171,9 +191,46 @@ export function search(
     }
   }
 
+  function showSource(photo?: Photo) {
+    label.hidden = !!photo;
+    source.hidden = !photo;
+    if (!photo) {
+      thumbnail.removeAttribute('src');
+      return;
+    }
+    source.href = `/photo/${photo.id}`;
+    source.setAttribute('aria-label', `Similar to ${options.describe(photo)}`);
+    source.style.setProperty('--ratio', `${photo.w}/${photo.h}`);
+    thumbnail.src = options.image(photo, 160);
+  }
+
+  function restore() {
+    const prior = similar?.prior;
+    if (!prior) {
+      close();
+      return;
+    }
+    similar = undefined;
+    showSource();
+    shown = prior;
+    displayed = input.value = prior.query;
+    count = prior.results.length;
+    summary();
+    clear.textContent = 'Clear';
+    surface.filter(prior.results, prior.images);
+    surface.place(prior.camera);
+    canvas.focus({ preventScroll: true });
+  }
+
   const open = (event?: MouseEvent) => {
     if (canvas.inert) return;
     transition?.cancel();
+    if (similar) {
+      similar = undefined;
+      showSource();
+      count = undefined;
+      announce('');
+    }
     if (!active && panel.dataset.prewarm === '1')
       warming = send(
         { warm: true },
@@ -202,6 +259,9 @@ export function search(
     transition?.cancel();
     cancel();
     active = false;
+    similar = undefined;
+    shown = undefined;
+    showSource();
     displayed = input.value = '';
     count = undefined;
     announce('');
@@ -217,7 +277,7 @@ export function search(
       return;
     }
     reveal();
-    if (!event.detail) find.focus({ preventScroll: true });
+    if (!event.detail) (find ?? canvas).focus({ preventScroll: true });
     else if (!reduced.matches)
       transition = title.animate([{ opacity: 0 }, { opacity: 1 }], {
         duration: 110,
@@ -230,12 +290,24 @@ export function search(
   };
   const platform =
     userAgentData?.platform || navigator.platform || navigator.userAgent;
-  const hint = find.querySelector('span')!;
-  hint.querySelector('kbd')!.textContent = /Mac|iPad|iPhone/i.test(platform)
-    ? '⌘'
-    : 'Ctrl';
-  hint.hidden = false;
-  find.addEventListener('click', open, { signal });
+  const hint = find?.querySelector('span');
+  if (hint) {
+    hint.querySelector('kbd')!.textContent = /Mac|iPad|iPhone/i.test(platform)
+      ? '⌘'
+      : 'Ctrl';
+    hint.hidden = false;
+  }
+  find?.addEventListener('click', open, { signal });
+  source.addEventListener(
+    'click',
+    (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+        return;
+      event.preventDefault();
+      if (similar && !canvas.inert) options.open(similar.source);
+    },
+    { signal },
+  );
   clear.addEventListener('click', close, { signal });
   input.addEventListener(
     'input',
@@ -258,12 +330,17 @@ export function search(
     'keydown',
     (event) => {
       if (canvas.inert || event.isComposing || event.altKey) return;
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      if (
+        find &&
+        (event.metaKey || event.ctrlKey) &&
+        event.key.toLowerCase() === 'k'
+      ) {
         event.preventDefault();
         open();
       } else if (active && event.key === 'Escape') {
         event.preventDefault();
-        close();
+        if (similar) restore();
+        else close();
       }
     },
     { signal, capture: true },
@@ -276,13 +353,32 @@ export function search(
       panel.hidden = view !== 'home';
       title.hidden = view !== 'photo';
       if (view !== 'photo') return;
-      const label = displayed ? 'Results' : 'All photos';
-      heading.textContent = label;
-      back.setAttribute('aria-label', `← ${label}`);
+      const results = displayed || similar;
+      const name = results ? 'Results' : 'All photos';
+      heading.textContent = name;
+      back.setAttribute('aria-label', `← ${name}`);
       cancel();
-      input.value = displayed;
+      if (!similar) input.value = displayed;
       summary();
-      clear.textContent = displayed ? 'Clear' : 'Cancel';
+      clear.textContent = results ? 'Clear' : 'Cancel';
+    },
+    similar(photo: Photo, results: readonly Photo[]) {
+      transition?.cancel();
+      cancel();
+      const prior: Similar['prior'] = similar
+        ? similar.prior
+        : active && displayed && shown
+          ? { ...shown, query: displayed, camera: surface.view }
+          : undefined;
+      similar = { source: photo, prior };
+      active = true;
+      displayed = input.value = '';
+      shown = undefined;
+      count = results.length - 1;
+      summary();
+      clear.textContent = 'Clear';
+      showSource(photo);
+      surface.filter(results, [], 0);
     },
   };
 }
