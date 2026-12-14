@@ -2194,3 +2194,28 @@ test('find similar stays hidden for photos without precomputed neighbours', asyn
     page.getByRole('button', { name: 'Find similar' }),
   ).toBeVisible();
 });
+
+test('a direct photo link focuses the navigation without a ring until the keyboard moves', async ({
+  page,
+  isMobile,
+}) => {
+  const back = page.getByRole('button', { name: '← All photos' });
+  const ring = () => back.evaluate((el) => el.matches(':focus-visible'));
+  await page.goto('/');
+  const print = page.locator('.print').first();
+  if (isMobile) await print.tap();
+  else await print.click();
+  await expect(back).toBeFocused();
+  expect(await ring()).toBe(false);
+  await page.goto(`/photo/${photos[5]!.id}`);
+  await expect(page.locator('#frame img')).toBeVisible();
+  await expect(back).toBeFocused();
+  expect(await ring()).toBe(false);
+  await expect(back).toHaveCSS('outline-style', 'none');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(back).toBeFocused();
+  expect(await ring()).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL('/');
+});

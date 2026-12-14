@@ -390,6 +390,7 @@ export function gallery(
     source: HTMLButtonElement,
     animate: boolean,
     shift = 0,
+    keyboard = true,
   ) {
     surface.stop();
     zoom.reset();
@@ -448,7 +449,10 @@ export function gallery(
     if (switching)
       engraving.getAnimations().forEach((animation) => animation.cancel());
     instruments(photo, switching && animate ? timing : undefined);
-    back.focus({ preventScroll: true });
+    const focus: FocusOptions & { focusVisible?: false } = keyboard
+      ? { preventScroll: true }
+      : { preventScroll: true, focusVisible: false };
+    back.focus(focus);
     if (animate && mobile && old) {
       slides.change(hero, old, shift, timing);
     } else if (animate) {
@@ -702,6 +706,7 @@ export function gallery(
       },
       { signal },
     );
+    let loaded = false;
     const route = () => {
       if (location.pathname === '/about') {
         showAbout(true);
@@ -724,10 +729,11 @@ export function gallery(
         ? (surface.button(selected) ?? print(selected, false))
         : surface.reveal(selected);
       history.replaceState(history.state, '', `/photo/${selected.id}`);
-      open(selected, button, false);
+      open(selected, button, false, 0, loaded);
     };
     window.addEventListener('popstate', route, { signal });
     route();
+    loaded = true;
   }
   return () => {
     controller.abort();
