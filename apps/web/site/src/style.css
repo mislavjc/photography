@@ -17,6 +17,7 @@
   box-sizing: border-box;
 }
 body {
+  --soft-out: cubic-bezier(0.215, 0.61, 0.355, 1);
   margin: 0;
   color: #111;
   background: #fff;
@@ -78,12 +79,12 @@ a {
   mix-blend-mode: difference;
   pointer-events: none;
   user-select: none;
-  transition: opacity 150ms ease-out;
+  transition: opacity 150ms var(--soft-out);
 }
 #back,
 #title h1 {
   grid-area: 1 / 1;
-  transition: opacity 150ms ease-out;
+  transition: opacity 150ms var(--soft-out);
 }
 #back,
 #about-back {
@@ -140,7 +141,7 @@ a {
 #title.quiet:not(:focus-within):not(:has(:is(a, #find):hover)) {
   opacity: 0;
   pointer-events: none;
-  transition: opacity 320ms ease-out;
+  transition: opacity 300ms var(--soft-out);
 }
 #title:has(:focus-visible) {
   transition: none;
@@ -154,7 +155,7 @@ a {
   gap: 7px;
   min-height: 44px;
   min-width: 44px;
-  transition: opacity 130ms ease-out;
+  transition: opacity 130ms var(--soft-out);
 }
 #find span {
   display: inline-flex;
@@ -278,7 +279,7 @@ a {
 #search button {
   min-height: 44px;
   text-align: right;
-  transition: opacity 130ms ease-out;
+  transition: opacity 130ms var(--soft-out);
 }
 #search .source {
   position: relative;
@@ -305,7 +306,7 @@ a {
   aspect-ratio: var(--ratio);
   object-fit: cover;
   background: #f4f4f2;
-  transition: opacity 130ms ease-out;
+  transition: opacity 130ms var(--soft-out);
 }
 #search .source:focus-visible {
   outline-offset: 0;
@@ -321,7 +322,7 @@ a {
   text-align: right;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
-  transition: opacity 130ms ease-out;
+  transition: opacity 130ms var(--soft-out);
 }
 #detail.inspecting:not(.fitting) ~ #similar {
   opacity: 0;
@@ -576,6 +577,7 @@ a {
 }
 .departures {
   position: fixed;
+  inset: 0;
   pointer-events: none;
 }
 #prints {
@@ -586,6 +588,9 @@ a {
   contain: layout paint;
   transform-origin: 0 0;
   will-change: transform;
+}
+#prints.reordering {
+  contain: layout;
 }
 .print,
 .departing {
@@ -758,7 +763,7 @@ a {
     opacity: 1;
   }
   button:not(#frame) img {
-    transition: opacity 130ms ease-out;
+    transition: opacity 130ms var(--soft-out);
   }
   button:not(#frame):hover img,
   #back:hover,
@@ -832,6 +837,7 @@ a {
   #similar,
   #detail.fitting ~ #similar,
   #search .source img,
+  button:not(#frame) img,
   #search::before,
   #search button,
   #frame::before,

@@ -803,6 +803,61 @@ test('search retargets visible prints mid-flight and restores the exact archive'
   expect(await shared.evaluate((el) => el.style.transform)).toBe('');
 });
 
+test('crossing ranks and interrupted exits never expose two prints in one place', async ({
+  page,
+}) => {
+  await page.clock.install();
+  const orders = [
+    [0, 1, 2, 3, 4, 5, 6, 7, 8],
+    [8, 7, 6, 5, 4, 3, 2, 10, 11],
+    [4, 5, 2, 6, 10, 8, 1, 3, 12],
+  ];
+  await page.route('**/api/search', (route) => {
+    const { query } = route.request().postDataJSON();
+    const ids = orders[Number(query)]!.map((index) => photos[index]!.id);
+    return route.fulfill({ json: { ids, previews: [] } });
+  });
+  await page.goto('/');
+  await page.locator('.print').first().waitFor();
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+  await page.keyboard.press('Control+k');
+  const check = async (frames: number) => {
+    for (let frame = 0; frame < frames; frame++) {
+      const collisions = await page.locator('#canvas').evaluate((canvas) => {
+        const prints = Array.from(canvas.querySelectorAll('.print, .departing'))
+          .filter((el) => Number(getComputedStyle(el).opacity) > 0)
+          .map((el) => el.getBoundingClientRect());
+        return prints.some((a, i) =>
+          prints
+            .slice(i + 1)
+            .some(
+              (b) =>
+                Math.min(a.right, b.right, innerWidth) -
+                  Math.max(a.left, b.left, 0) >
+                  0.5 &&
+                Math.min(a.bottom, b.bottom, innerHeight) -
+                  Math.max(a.top, b.top, 0) >
+                  0.5,
+            ),
+        );
+      });
+      expect(collisions).toBe(false);
+      await page.clock.runFor(16);
+    }
+  };
+  for (const [i, order] of orders.entries()) {
+    await page.getByRole('searchbox').fill(String(i));
+    await expect(page.locator('.print').first()).toHaveAttribute(
+      'data-id',
+      photos[order[0]!]!.id,
+    );
+    await check(i === 1 ? 5 : 13);
+  }
+  await page.keyboard.press('Escape');
+  await check(13);
+  await expect(page.locator('.departures')).toHaveCount(0);
+});
+
 test('search keeps controls still and restores mounted prints without motion', async ({
   page,
   isMobile,
