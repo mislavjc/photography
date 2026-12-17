@@ -219,12 +219,18 @@ export function gallery(
     button.type = 'button';
     button.dataset.id = photo.id;
     button.style.setProperty('--ratio', `${photo.w}/${photo.h}`);
-    const preview = result ?? starting.get(photo.id);
+    const preview = starting.get(photo.id);
     starting.delete(photo.id);
-    const image = preview?.naturalWidth ? preview : new Image();
+    const image = result ?? (preview?.naturalWidth ? preview : new Image());
+    if (result)
+      image.onerror = () => {
+        image.onerror = null;
+        image.src = placeholder(photo.thumbhash);
+      };
     image.alt = describe(photo);
     image.draggable = false;
-    if (!image.src) image.src = placeholder(photo.thumbhash);
+    if (!image.src || (image.complete && !image.naturalWidth))
+      image.src = placeholder(photo.thumbhash);
     if (isRelated) {
       void decoded(media.image(photo, 480))
         .then((src) => {

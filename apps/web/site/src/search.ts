@@ -162,19 +162,13 @@ export function search(
         if (!photo) throw new Error();
         return photo;
       });
-      const images = await Promise.all(
-        previews.map(async (src) => {
-          const image = new Image();
-          image.src = `data:image/webp;base64,${src}`;
-          try {
-            await image.decode();
-            return image;
-          } catch {
-            return undefined;
-          }
-        }),
-      );
       if (controller.signal.aborted) return;
+      const images = previews.map((src) => {
+        const image = new Image();
+        image.decoding = 'sync';
+        image.src = `data:image/webp;base64,${src}`;
+        return image;
+      });
       surface.filter(results, images);
       shown = { results, images };
       displayed = query;
@@ -217,8 +211,7 @@ export function search(
     count = prior.results.length;
     summary();
     clear.textContent = 'Clear';
-    surface.filter(prior.results, prior.images);
-    surface.place(prior.camera);
+    surface.filter(prior.results, prior.images, { camera: prior.camera });
     canvas.focus({ preventScroll: true });
   }
 
@@ -378,7 +371,7 @@ export function search(
       summary();
       clear.textContent = 'Clear';
       showSource(photo);
-      surface.filter(results, [], 0);
+      surface.filter(results, [], { source: photo });
     },
   };
 }

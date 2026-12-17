@@ -574,24 +574,34 @@ a {
 #canvas:is(.dragging, .coasting) .print {
   pointer-events: none;
 }
+.departures {
+  position: fixed;
+  pointer-events: none;
+}
 #prints {
   position: relative;
+}
+#prints,
+.departures {
   contain: layout paint;
   transform-origin: 0 0;
   will-change: transform;
 }
-.print {
+.print,
+.departing {
   position: absolute;
   contain: strict;
   touch-action: none;
   background: #f4f4f2;
 }
 .print img[src^='data:image/png'],
+.departing img[src^='data:image/png'],
 #related img[src^='data:image/png'],
 #frame img[src^='data:image/png'] {
   object-fit: fill;
 }
 .print img,
+.departing img,
 #frame img,
 #related img {
   width: 100%;
