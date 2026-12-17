@@ -40,7 +40,7 @@ export function navigation(canvas: HTMLElement, signal: AbortSignal) {
       if (!touch || canvas.inert) return;
       if (
         event.target === canvas ||
-        event.target === canvas.firstElementChild ||
+        event.target === canvas.querySelector('#prints') ||
         event.target === document.body ||
         event.target === document.documentElement
       )

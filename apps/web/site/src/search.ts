@@ -19,7 +19,8 @@ export function search(
   options: {
     image: (photo: Photo, width: number) => string;
     describe: (photo: Photo) => string;
-    open: (photo: Photo) => void;
+    finishReturn: () => void;
+    open: (photo: Photo, event: MouseEvent) => void;
   },
 ) {
   const panel = document.querySelector<HTMLElement>('#search');
@@ -162,19 +163,13 @@ export function search(
         if (!photo) throw new Error();
         return photo;
       });
-      const images = await Promise.all(
-        previews.map(async (src) => {
-          const image = new Image();
-          image.src = `data:image/webp;base64,${src}`;
-          try {
-            await image.decode();
-            return image;
-          } catch {
-            return undefined;
-          }
-        }),
-      );
       if (controller.signal.aborted) return;
+      const images = previews.map((src) => {
+        const image = new Image();
+        image.decoding = 'sync';
+        image.src = `data:image/webp;base64,${src}`;
+        return image;
+      });
       surface.filter(results, images);
       shown = { results, images };
       displayed = query;
@@ -217,8 +212,7 @@ export function search(
     count = prior.results.length;
     summary();
     clear.textContent = 'Clear';
-    surface.filter(prior.results, prior.images);
-    surface.place(prior.camera);
+    surface.filter(prior.results, prior.images, { camera: prior.camera });
     canvas.focus({ preventScroll: true });
   }
 
@@ -251,7 +245,7 @@ export function search(
           { opacity: 0, transform: 'translateY(-3px)' },
           { opacity: 1, transform: 'none' },
         ],
-        { duration: 150, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+        { duration: 150, easing: 'cubic-bezier(.215,.61,.355,1)' },
       );
   };
 
@@ -281,7 +275,7 @@ export function search(
     else if (!reduced.matches)
       transition = title.animate([{ opacity: 0 }, { opacity: 1 }], {
         duration: 110,
-        easing: 'ease-out',
+        easing: 'cubic-bezier(.215,.61,.355,1)',
       });
   };
 
@@ -304,7 +298,7 @@ export function search(
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
         return;
       event.preventDefault();
-      if (similar && !canvas.inert) options.open(similar.source);
+      if (similar && !canvas.inert) options.open(similar.source, event);
     },
     { signal },
   );
@@ -329,12 +323,15 @@ export function search(
   document.addEventListener(
     'keydown',
     (event) => {
-      if (canvas.inert || event.isComposing || event.altKey) return;
-      if (
+      if (event.isComposing || event.altKey) return;
+      const shortcut =
         find &&
         (event.metaKey || event.ctrlKey) &&
-        event.key.toLowerCase() === 'k'
-      ) {
+        event.key.toLowerCase() === 'k';
+      if (panel.inert && (shortcut || event.key === 'Escape'))
+        options.finishReturn();
+      if (canvas.inert) return;
+      if (shortcut) {
         event.preventDefault();
         open();
       } else if (active && event.key === 'Escape') {
@@ -346,12 +343,16 @@ export function search(
     { signal, capture: true },
   );
   signal.addEventListener('abort', cancel);
+  reduced.addEventListener('change', () => transition?.cancel(), { signal });
 
   return {
     show(view: 'home' | 'photo' | 'returning') {
       if (!active) return;
-      panel.hidden = view !== 'home';
+      transition?.cancel();
+      panel.hidden = view === 'photo';
+      panel.inert = view === 'returning';
       title.hidden = view !== 'photo';
+      if (view === 'returning') return panel;
       if (view !== 'photo') return;
       const results = displayed || similar;
       const name = results ? 'Results' : 'All photos';
@@ -378,7 +379,7 @@ export function search(
       summary();
       clear.textContent = 'Clear';
       showSource(photo);
-      surface.filter(results, [], 0);
+      surface.filter(results, [], { source: photo });
     },
   };
 }

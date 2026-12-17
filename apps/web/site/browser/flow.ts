@@ -725,6 +725,139 @@ test('search ranks live, stays on return from a related photo and restores the a
   await expect(first).toHaveAttribute('data-id', photos[0]!.id);
 });
 
+test('search retargets visible prints mid-flight and restores the exact archive', async ({
+  page,
+}) => {
+  await page.clock.install();
+  const sets = [
+    [2, 1, 8],
+    [8, 2, 6],
+    [1, 6, 2],
+  ];
+  await page.route('**/api/search', (route) => {
+    const { query } = route.request().postDataJSON();
+    return route.fulfill({
+      json: {
+        ids: sets[Number(query)]!.map((i) => photos[i]!.id),
+        previews: [],
+      },
+    });
+  });
+  await page.goto('/');
+  await page.locator('.print').first().waitFor();
+  await page.keyboard.press('-');
+  const prints = page.locator('#prints');
+  const pose = () => prints.evaluate((el) => el.style.transform);
+  await expect.poll(pose).toContain('scale(0.8)');
+  const original = await pose();
+  const shared = page.locator(`.print[data-id="${photos[2]!.id}"]`);
+  const origin = (await shared.boundingBox())!;
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+  await page.keyboard.press('Control+k');
+  const input = page.getByRole('searchbox');
+  const set = async (i: number) => {
+    await input.fill(String(i));
+    await expect(prints.locator('.print').first()).toHaveAttribute(
+      'data-id',
+      photos[sets[i]![0]!]!.id,
+    );
+  };
+  const check = async (rect: typeof origin) => {
+    const now = (await shared.boundingBox())!;
+    for (const k of ['x', 'y', 'width', 'height'] as const)
+      expect(now[k]).toBeCloseTo(rect[k], 1);
+    expect(await shared.evaluate((el) => el.style.transform)).toContain(
+      'translate',
+    );
+  };
+  await set(0);
+  await check(origin);
+  await page.clock.runFor(65);
+  const halfway = (await shared.boundingBox())!;
+  expect(halfway.x).not.toBeCloseTo(origin.x);
+  await set(1);
+  await check(halfway);
+  const incoming = page.locator(`.print[data-id="${photos[6]!.id}"]`);
+  const opacity = () =>
+    incoming.evaluate((el) => Number(getComputedStyle(el).opacity));
+  expect(await opacity()).toBeGreaterThan(0);
+  await page.clock.runFor(50);
+  const interrupted = (await shared.boundingBox())!;
+  const midOpacity = await opacity();
+  expect(midOpacity).toBeLessThan(1);
+  await set(2);
+  await check(interrupted);
+  expect(await opacity()).toBeCloseTo(midOpacity);
+  const exits = page.locator('#canvas > [inert]');
+  await expect(exits).toHaveCount(1);
+  await expect(exits).toHaveCSS('pointer-events', 'none');
+  await page.clock.runFor(138);
+  await expect(exits).toHaveCount(0);
+  const returning = (await shared.boundingBox())!;
+  await page.keyboard.press('Escape');
+  await check(returning);
+  expect(await pose()).toEqual(original);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect.poll(() => shared.boundingBox()).toEqual(origin);
+  await expect(exits).toHaveCount(0);
+  expect(await shared.evaluate((el) => el.style.transform)).toBe('');
+});
+
+test('crossing ranks and interrupted exits never expose two prints in one place', async ({
+  page,
+}) => {
+  await page.clock.install();
+  const orders = [
+    [0, 1, 2, 3, 4, 5, 6, 7, 8],
+    [8, 7, 6, 5, 4, 3, 2, 10, 11],
+    [4, 5, 2, 6, 10, 8, 1, 3, 12],
+  ];
+  await page.route('**/api/search', (route) => {
+    const { query } = route.request().postDataJSON();
+    const ids = orders[Number(query)]!.map((index) => photos[index]!.id);
+    return route.fulfill({ json: { ids, previews: [] } });
+  });
+  await page.goto('/');
+  await page.locator('.print').first().waitFor();
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+  await page.keyboard.press('Control+k');
+  const check = async (frames: number) => {
+    for (let frame = 0; frame < frames; frame++) {
+      const collisions = await page.locator('#canvas').evaluate((canvas) => {
+        const prints = Array.from(canvas.querySelectorAll('.print, .departing'))
+          .filter((el) => Number(getComputedStyle(el).opacity) > 0)
+          .map((el) => el.getBoundingClientRect());
+        return prints.some((a, i) =>
+          prints
+            .slice(i + 1)
+            .some(
+              (b) =>
+                Math.min(a.right, b.right, innerWidth) -
+                  Math.max(a.left, b.left, 0) >
+                  0.5 &&
+                Math.min(a.bottom, b.bottom, innerHeight) -
+                  Math.max(a.top, b.top, 0) >
+                  0.5,
+            ),
+        );
+      });
+      expect(collisions).toBe(false);
+      await page.clock.runFor(16);
+    }
+  };
+  for (const [i, order] of orders.entries()) {
+    await page.getByRole('searchbox').fill(String(i));
+    await expect(page.locator('.print').first()).toHaveAttribute(
+      'data-id',
+      photos[order[0]!]!.id,
+    );
+    await check(i === 1 ? 5 : 13);
+  }
+  await page.keyboard.press('Escape');
+  await check(13);
+  await expect(page.locator('.departures')).toHaveCount(0);
+});
+
 test('search keeps controls still and restores mounted prints without motion', async ({
   page,
   isMobile,
@@ -2055,6 +2188,38 @@ async function similarRoutes(page: Page) {
   });
   return searches;
 }
+
+test('Find similar leaves the hero landing still, then Clear animates the archive back', async ({
+  page,
+}) => {
+  const searches = await similarRoutes(page);
+  await page.goto('/');
+  const first = page.locator('.print').first();
+  await first.waitFor();
+  const original = await first.boundingBox();
+  await first.click();
+  const similar = page.getByRole('button', { name: 'Find similar' });
+  await expect(similar).toBeVisible();
+  const transforms = await similar.evaluate((button: HTMLButtonElement) => {
+    button.click();
+    return Array.from(
+      document.querySelectorAll<HTMLElement>('.print'),
+      (print) => print.style.transform,
+    );
+  });
+  expect(transforms[0]).toBe('');
+  expect(transforms.slice(1).every(Boolean)).toBe(true);
+  const clear = page.getByRole('button', { name: 'Clear' });
+  await expect(clear).toBeVisible();
+  const returning = await clear.evaluate((button: HTMLButtonElement) => {
+    button.click();
+    return document.querySelector<HTMLElement>('.print')!.style.transform;
+  });
+  expect(returning).toContain('translate');
+  await expect(page.locator('#canvas > [inert]')).toHaveCount(0);
+  await expect.poll(() => first.boundingBox()).toEqual(original);
+  expect(searches).toEqual([]);
+});
 
 test('find similar shows precomputed neighbours, keeps them on Back and Escape restores the archive', async ({
   page,

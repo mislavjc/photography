@@ -13,6 +13,13 @@ import { search } from './search';
 import { similarity } from './similar';
 import { swipe } from './swipe';
 
+const travel = 'cubic-bezier(.28,.12,.18,1)';
+const fade = 'cubic-bezier(.215,.61,.355,1)';
+
+function keyboardClick(event: MouseEvent) {
+  return event.isTrusted && !event.detail;
+}
+
 export interface Media {
   image: (photo: Photo, width: number) => string;
   map: (
@@ -219,12 +226,18 @@ export function gallery(
     button.type = 'button';
     button.dataset.id = photo.id;
     button.style.setProperty('--ratio', `${photo.w}/${photo.h}`);
-    const preview = result ?? starting.get(photo.id);
+    const preview = starting.get(photo.id);
     starting.delete(photo.id);
-    const image = preview?.naturalWidth ? preview : new Image();
+    const image = result ?? (preview?.naturalWidth ? preview : new Image());
+    if (result)
+      image.onerror = () => {
+        image.onerror = null;
+        image.src = placeholder(photo.thumbhash);
+      };
     image.alt = describe(photo);
     image.draggable = false;
-    if (!image.src) image.src = placeholder(photo.thumbhash);
+    if (!image.src || (image.complete && !image.naturalWidth))
+      image.src = placeholder(photo.thumbhash);
     if (isRelated) {
       void decoded(media.image(photo, 480))
         .then((src) => {
@@ -235,7 +248,8 @@ export function gallery(
       button.className = 'print';
     }
     button.append(image);
-    button.onclick = () => select(photo, button);
+    button.onclick = (event) =>
+      select(photo, button, 0, !keyboardClick(event) && !reduced.matches);
     return button;
   }
   const surface = field(
@@ -251,9 +265,11 @@ export function gallery(
   const finder = search(photos, surface, canvas, reveal, signal, {
     image: media.image,
     describe,
-    open(photo) {
+    finishReturn: () => returning?.(),
+    open(photo, event) {
       const button = surface.button(photo);
-      if (button) select(photo, button);
+      if (button)
+        select(photo, button, 0, !keyboardClick(event) && !reduced.matches);
       else select(photo, print(photo, false), 0, false);
     },
   });
@@ -267,7 +283,7 @@ export function gallery(
   }
   similar.addEventListener(
     'click',
-    () => {
+    (event) => {
       const photo = current;
       const matches = photo && !returning && neighbourhood.find(photo);
       if (!finder || !photo || !matches || zoom.active) return;
@@ -278,7 +294,7 @@ export function gallery(
         origin = button;
         originId = photo.id;
       }
-      goBack(true);
+      goBack(!keyboardClick(event));
     },
     { signal },
   );
@@ -402,6 +418,7 @@ export function gallery(
     const old = frame.querySelector('img');
     const thumbnail = source.querySelector('img')!;
     const from = thumbnail.getBoundingClientRect();
+    const opacity = source.style.opacity || '1';
     if (!switching) {
       if (routes) document.title = 'Photograph — Mislav Jovanic';
       origin = source;
@@ -444,8 +461,8 @@ export function gallery(
       animate = false;
     }
     if (!mobile || !animate) slides.reset();
-    const duration = mobile ? (shift ? 200 : 180) : switching ? 300 : 400;
-    const timing = { duration, easing: 'cubic-bezier(.22,.64,.22,1)' };
+    const duration = mobile ? (shift ? 200 : 180) : switching ? 300 : 340;
+    const timing = { duration, easing: travel };
     if (switching)
       engraving.getAnimations().forEach((animation) => animation.cancel());
     instruments(photo, switching && animate ? timing : undefined);
@@ -457,20 +474,16 @@ export function gallery(
       slides.change(hero, old, shift, timing);
     } else if (animate) {
       if (!switching)
-        canvas.animate(
-          { opacity: [1, 0] },
-          { duration: 210, easing: 'ease-out' },
-        );
+        canvas.animate({ opacity: [1, 0, 0], offset: [0, 0.82, 1] }, timing);
       hero.animate(
         [
-          { transform: delta(from, hero.getBoundingClientRect()) },
-          { transform: 'translate(0px, 0px) scale(1)' },
+          { transform: delta(from, hero.getBoundingClientRect()), opacity },
+          { opacity: 1, offset: 0.08 },
+          { transform: 'translate(0px, 0px) scale(1)', opacity: 1 },
         ],
         timing,
       );
-      for (const element of switching
-        ? [related]
-        : [engraving, related, similar]) {
+      for (const element of switching ? [related] : [...controls, similar]) {
         element.animate(
           [
             { opacity: 0, transform: 'translateY(5px)' },
@@ -480,7 +493,7 @@ export function gallery(
             duration: 170,
             delay: duration - 170,
             fill: 'backwards',
-            easing: 'ease-out',
+            easing: fade,
           },
         );
       }
@@ -491,15 +504,16 @@ export function gallery(
     if (!current || returning) return;
     const hero = frame.querySelector('img')!;
     const start = hero.getBoundingClientRect();
+    const opacity = getComputedStyle(hero).opacity;
     zoom.reset();
     surface.resume();
     if (!origin.isConnected) {
       const source = photos.find((photo) => photo.id === originId);
       if (source) origin = surface.button(source) ?? origin;
     }
-    similar.hidden = true;
+    similar.inert = true;
     reveal('returning');
-    finder?.show('returning');
+    const panel = finder?.show('returning');
     slides.reset();
     relief.stop();
     const target = surface.button(current);
@@ -507,6 +521,8 @@ export function gallery(
       current = undefined;
       returning = undefined;
       detail.hidden = true;
+      similar.hidden = true;
+      similar.inert = false;
       frame.replaceChildren();
       if (routes) document.title = 'All photos — Mislav Jovanic';
       reveal();
@@ -517,40 +533,52 @@ export function gallery(
       if (target) target.style.visibility = '';
       (origin.isConnected ? origin : canvas).focus({ preventScroll: true });
     };
+    const end = surface.bounds(current);
+    const backdrop = getComputedStyle(canvas).opacity;
+    const departing = [...controls, similar];
+    const opacities = departing.map(
+      (element) => getComputedStyle(element).opacity,
+    );
+    for (const element of [hero, canvas, ...departing]) {
+      element.getAnimations().forEach((animation) => animation.cancel());
+    }
     if (!animate || reduced.matches) {
       finish();
       return;
     }
-    const end = surface.bounds(current) ?? origin.getBoundingClientRect();
-    const backdrop = getComputedStyle(canvas).opacity;
-    const opacities = controls.map(
-      (element) => getComputedStyle(element).opacity,
-    );
-    for (const element of [hero, canvas, ...controls]) {
-      element.getAnimations().forEach((animation) => animation.cancel());
-    }
     origin.style.visibility = '';
     if (target) target.style.visibility = 'hidden';
-    const duration = 340;
+    const timing = {
+      duration: end ? 260 : 170,
+      easing: travel,
+      fill: 'both',
+    } as const;
     const backdropFlight = canvas.animate(
-      { opacity: [backdrop, '1'] },
-      { duration, easing: 'ease-out', fill: 'both' },
+      { opacity: [backdrop, backdrop, '1'] },
+      timing,
     );
-    const fades = controls.map((element, i) =>
-      element.animate(
-        { opacity: [opacities[i]!, '0'] },
-        { duration: 120, fill: 'both' },
-      ),
+    const panelFlight = panel?.animate({ opacity: [0, 0, 1] }, timing);
+    const fades = departing.map((element, i) =>
+      element.animate({ opacity: [opacities[i]!, '0', '0'] }, timing),
     );
     const base = hero.getBoundingClientRect();
     const flight = hero.animate(
-      [{ transform: delta(start, base) }, { transform: delta(end, base) }],
-      { duration, easing: 'cubic-bezier(.28,.12,.18,1)', fill: 'both' },
+      end
+        ? [
+            { transform: delta(start, base), opacity },
+            { transform: delta(end, base), opacity: 1 },
+          ]
+        : {
+            transform: [delta(start, base), delta(start, base)],
+            opacity: [opacity, '0', '0'],
+          },
+      timing,
     );
     returning = () => {
       flight.onfinish = null;
       flight.cancel();
       backdropFlight.cancel();
+      panelFlight?.cancel();
       fades.forEach((animation) => animation.cancel());
       finish();
     };
@@ -572,7 +600,7 @@ export function gallery(
     }
     close(animate);
   }
-  back.onclick = () => goBack(true);
+  back.onclick = (event) => goBack(!keyboardClick(event));
   const moveRelated = spatialMove();
   document.addEventListener(
     'keydown',
@@ -657,6 +685,9 @@ export function gallery(
     'change',
     () => {
       if (reduced.matches && current) {
+        returning?.();
+        canvas.getAnimations().forEach((motion) => motion.finish());
+        similar.getAnimations().forEach((motion) => motion.finish());
         detail
           .getAnimations({ subtree: true })
           .forEach((motion) => motion.finish());

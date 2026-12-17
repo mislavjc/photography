@@ -1,4 +1,4 @@
-import { inertia, spring } from 'motion';
+import { cubicBezier, inertia, spring } from 'motion';
 import type { Photo } from './archive';
 import { home, move, type Camera, type Point } from './camera';
 import { layout } from './collection';
@@ -13,6 +13,44 @@ type Print = {
   width: number;
 };
 
+type Pose = {
+  rect: DOMRect;
+  opacity: number;
+  print: Print;
+  transformed: boolean;
+  until: number;
+};
+
+type Path = { from: DOMRect; to: DOMRect };
+const reorder = cubicBezier(0.455, 0.03, 0.515, 0.955);
+const fade = cubicBezier(0.215, 0.61, 0.355, 1);
+const duration = 190;
+
+function handoff(a: DOMRect, b: DOMRect) {
+  const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+  const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+  const covered = (Math.max(0, w) * Math.max(0, h)) / (a.width * a.height);
+  return reorder((32 + 54 * covered) / duration);
+}
+
+function crossing(a: Path, b: Path) {
+  let start = 0,
+    end = 1;
+  function overlap(before: number, after: number) {
+    if (before <= 0 && after <= 0) return false;
+    if (before <= 0) start = Math.max(start, before / (before - after));
+    if (after <= 0) end = Math.min(end, before / (before - after));
+    return start < end;
+  }
+  if (
+    overlap(a.from.right - b.from.left, a.to.right - b.to.left) &&
+    overlap(b.from.right - a.from.left, b.to.right - a.to.left) &&
+    overlap(a.from.bottom - b.from.top, a.to.bottom - b.to.top) &&
+    overlap(b.from.bottom - a.from.top, b.to.bottom - a.to.top)
+  )
+    return { start, end };
+}
+
 export function field(
   viewport: HTMLElement,
   photos: readonly Photo[],
@@ -23,7 +61,7 @@ export function field(
   initial = home,
   onMove?: () => void,
 ) {
-  const layer = viewport.querySelector<HTMLElement>('#prints')!;
+  let layer = viewport.querySelector<HTMLElement>('#prints')!;
   const all = photos;
   const archive = layout(photos, viewport.clientWidth);
   let world = archive;
@@ -33,6 +71,13 @@ export function field(
   const mounted = new Map<number, Print>();
   const retained = new Map<number, Print>();
   const pending = new Set<number>();
+  const moving = new Map<
+    HTMLButtonElement,
+    (elapsed: number, progress: number, entrance: number) => void
+  >();
+  const leaving = new Map<Photo, Pose>();
+  let exits: HTMLElement | undefined;
+  let transitionFrame = 0;
   let active = 0;
   let camera: Camera = initial;
   let width = viewport.clientWidth;
@@ -113,6 +158,10 @@ export function field(
         width: `${w}px`,
         height: `${h}px`,
       });
+    }
+    if (leaving.get(photo)?.print === print) {
+      leaving.delete(photo);
+      restore(print.button);
     }
     mounted.set(index, print);
     layer.append(print.button);
@@ -279,12 +328,213 @@ export function field(
     cancelAnimationFrame(frame);
     draw();
   }
+  function restore(button: HTMLButtonElement) {
+    button.className = 'print';
+    button.style.transform = '';
+    button.style.opacity = '';
+    button.style.transformOrigin = '';
+  }
+  function clearExits() {
+    if (!exits) return;
+    exits.remove();
+    for (const { print } of leaving.values()) {
+      moving.delete(print.button);
+      restore(print.button);
+    }
+    exits = undefined;
+    leaving.clear();
+  }
+  function settle() {
+    cancelAnimationFrame(transitionFrame);
+    clearExits();
+    for (const button of moving.keys()) restore(button);
+    moving.clear();
+    layer.classList.remove('reordering');
+  }
+  function visible(rect: DOMRect) {
+    return (
+      rect.right > 0 && rect.bottom > 0 && rect.x < width && rect.y < height
+    );
+  }
+  function snapshot() {
+    const poses = new Map<Photo, Pose>();
+    if (!reduced.matches) {
+      for (const [photo, old] of leaving) {
+        const opacity = Number(old.print.button.style.opacity || 1);
+        if (opacity) poses.set(photo, { ...old, opacity, until: 1 });
+      }
+      for (const [index, print] of mounted) {
+        const { button } = print;
+        const rect = moving.has(button)
+          ? button.getBoundingClientRect()
+          : bounds(index);
+        if (visible(rect))
+          poses.set(photos[index]!, {
+            rect,
+            opacity: Number(button.style.opacity || 1),
+            print,
+            transformed: camera !== home || moving.has(button),
+            until: 1,
+          });
+      }
+    }
+    settle();
+    return poses;
+  }
+  function transition(poses: Map<Photo, Pose>, source?: Photo) {
+    if (reduced.matches) return;
+    const { zoom } = camera;
+    const paths: Path[] = [];
+    const arrivals = [];
+    for (const [index, { button, image }] of mounted) {
+      const photo = photos[index]!;
+      const pose = poses.get(photo);
+      poses.delete(photo);
+      if (photo === source) continue;
+      const to = bounds(index);
+      if (!pose && !visible(to)) continue;
+      if (
+        pose?.print.image.naturalWidth &&
+        image.src.startsWith('data:image/png')
+      )
+        image.src = pose.print.image.src;
+      const from = pose?.rect ?? to;
+      const dx = (from.x - to.x + (from.width - to.width) / 2) / zoom;
+      const dy = (from.y - to.y + (from.height - to.height) / 2) / zoom;
+      const sx = pose ? from.width / to.width - 1 : -0.03;
+      const sy = pose ? from.height / to.height - 1 : -0.03;
+      arrivals.push({
+        button,
+        from,
+        to,
+        dx,
+        dy,
+        sx,
+        sy,
+        opacity: pose?.opacity ?? 0,
+        shared: !!pose,
+      });
+    }
+    if (exits) {
+      for (const [photo, pose] of poses) {
+        const { rect, print, opacity } = pose;
+        if (!opacity) continue;
+        const button = print.button;
+        button.className = 'departing';
+        if (button.parentElement !== exits) exits.append(button);
+        if (pose.transformed) {
+          const { style } = button;
+          style.transformOrigin = '0 0';
+          style.transform = `translate(${rect.x - parseFloat(style.left)}px,${rect.y - parseFloat(style.top)}px) scale(${rect.width / parseFloat(style.width)},${rect.height / parseFloat(style.height)})`;
+        }
+        leaving.set(photo, pose);
+      }
+      for (const child of Array.from(exits.children))
+        if (child.className !== 'departing') child.remove();
+      if (!leaving.size) clearExits();
+    }
+    arrivals.sort(
+      (a, b) =>
+        Number(b.shared) - Number(a.shared) ||
+        b.opacity - a.opacity ||
+        Math.hypot(a.dx, a.dy) - Math.hypot(b.dx, b.dy),
+    );
+    for (const path of arrivals) {
+      const { button, dx, dy, sx, sy, opacity } = path;
+      let out = 1,
+        enter = 0;
+      for (const other of paths) {
+        const hit = crossing(path, other);
+        if (hit) {
+          out = Math.min(out, hit.start);
+          enter = Math.max(enter, hit.end);
+        }
+      }
+      if (path.shared) paths.push(path);
+      for (const old of leaving.values()) {
+        const hit = crossing(path, { from: old.rect, to: old.rect });
+        if (!hit) continue;
+        const contact = opacity ? hit.start : handoff(path.to, old.rect);
+        old.until = Math.min(old.until, contact);
+        if (!opacity) enter = Math.max(enter, contact);
+      }
+      if (!dx && !dy && !sx && !sy && opacity === 1) continue;
+      const initial = path.shared || enter ? opacity : 0.08;
+      moving.set(button, (_, p, entrance) => {
+        const t = 1 - (path.shared ? p : entrance);
+        button.style.transform = `translate(${dx * t}px,${dy * t}px) scale(${1 + sx * t},${1 + sy * t})`;
+        let alpha = initial + (1 - initial) * entrance;
+        if (enter) {
+          alpha =
+            p < out && out < 1
+              ? opacity * (1 - fade(p / out))
+              : p <= enter
+                ? 0
+                : fade((p - enter) / (1 - enter));
+        }
+        button.style.opacity = String(alpha);
+      });
+    }
+    for (const { print, opacity, until } of leaving.values()) {
+      moving.set(print.button, (elapsed, p) => {
+        if (!elapsed && opacity === 1) return;
+        const progress = until <= p ? 1 : until < 1 ? p / until : elapsed / 120;
+        print.button.style.opacity = String(opacity * (1 - fade(progress)));
+      });
+    }
+    if (!moving.size) return;
+    layer.classList.add('reordering');
+    const start = performance.now();
+    function update(now: number) {
+      const elapsed = Math.max(0, now - start);
+      if (elapsed >= duration) return settle();
+      if (exits && elapsed >= 120) clearExits();
+      if (elapsed > 0) {
+        const p = reorder(elapsed / duration);
+        const entrance = fade(Math.min(1, elapsed / 170));
+        for (const paint of moving.values()) paint(elapsed, p, entrance);
+      }
+      transitionFrame = requestAnimationFrame(update);
+    }
+    for (const paint of moving.values()) paint(0, 0, 0);
+    transitionFrame = requestAnimationFrame(update);
+  }
+
+  function bounds(index: number) {
+    const { x, y, w, h } = world.prints[index]!;
+    return new DOMRect(
+      camera.x + x * camera.zoom,
+      camera.y + y * camera.zoom,
+      w * camera.zoom,
+      h * camera.zoom,
+    );
+  }
   function filter(
     results?: readonly Photo[],
     images: Previews = [],
-    wait = 220,
+    options: { source?: Photo; camera?: Camera } = {},
   ) {
     if (!results && !archiveCamera) return;
+    if (
+      moving.size &&
+      archiveCamera &&
+      camera === home &&
+      !options.camera &&
+      !options.source &&
+      results?.length === photos.length &&
+      results.every((photo, index) => photo === photos[index])
+    )
+      return;
+    const poses = snapshot();
+    if (poses.size && !options.source) {
+      exits = layer;
+      layer = layer.cloneNode() as HTMLElement;
+      exits.removeAttribute('id');
+      exits.inert = true;
+      exits.removeAttribute('style');
+      exits.className = 'departures';
+      viewport.append(layer);
+    } else layer.replaceChildren();
     retained.clear();
     if (!results) {
       for (const [index, print] of archivePrints) retained.set(index, print);
@@ -294,11 +544,14 @@ export function field(
     } else {
       for (const [index, print] of mounted) {
         const nextIndex = results.indexOf(photos[index]!);
-        if (nextIndex >= 0 && !print.image.src.startsWith('data:'))
+        if (
+          nextIndex >= 0 &&
+          (!images[nextIndex] || !print.image.src.startsWith('data:'))
+        )
           retained.set(nextIndex, print);
       }
     }
-    const next = results ? home : archiveCamera!;
+    const next = results ? (options.camera ?? home) : archiveCamera!;
     archiveCamera = results ? (archiveCamera ?? camera) : undefined;
     photos = results ?? all;
     previews = images;
@@ -308,21 +561,22 @@ export function field(
     region = '';
     pending.clear();
     mounted.clear();
-    layer.replaceChildren();
     clearTimeout(scaleTimer);
     scaleTimer = 0;
     stop();
     camera = next;
     resolution = targetWidth();
     overscan = results ? 0 : 1;
-    if (results && wait) {
+    if (results && !options.source) {
       scaleTimer = window.setTimeout(() => {
         scaleTimer = 0;
         pump();
-      }, wait);
+      }, 220);
     }
+    if (options.source) suspended = false;
     cancelAnimationFrame(frame);
     draw();
+    transition(poses, options.source);
   }
   function stop() {
     const gliding = stopGlide();
@@ -435,7 +689,9 @@ export function field(
     { signal },
   );
   reduced.addEventListener('change', stop, { signal });
+  reduced.addEventListener('change', settle, { signal });
   signal.addEventListener('abort', () => {
+    settle();
     cancelAnimationFrame(frame);
     clearTimeout(scaleTimer);
   });
@@ -450,7 +706,6 @@ export function field(
     get view() {
       return camera;
     },
-    place: jump,
     filter,
     stop,
     trackOverlay,
@@ -463,15 +718,13 @@ export function field(
       const index = photos.indexOf(photo);
       if (index === -1) return;
       const print = mounted.get(index);
-      if (print) return print.image.getBoundingClientRect();
-      const { x, y, w, h } = world.prints[index]!;
+      if (print && !moving.has(print.button))
+        return print.image.getBoundingClientRect();
+      const rect = bounds(index);
       const view = viewport.getBoundingClientRect();
-      return new DOMRect(
-        view.left + camera.x + x * camera.zoom,
-        view.top + camera.y + y * camera.zoom,
-        w * camera.zoom,
-        h * camera.zoom,
-      );
+      rect.x += view.left;
+      rect.y += view.top;
+      return rect;
     },
     button(photo: Photo) {
       return mounted.get(photos.indexOf(photo))?.button;
